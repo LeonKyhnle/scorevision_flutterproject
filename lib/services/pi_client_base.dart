@@ -2,6 +2,7 @@ import '../models/player_stats.dart';
 
 typedef PlayerUpdate = void Function(String playerId, PlayerStats stats);
 typedef ConnectionStatusChange = void Function(bool isConnected);
+typedef BustCallback = void Function(String playerId); // NEU: Bust-Callback
 
 /// Basis-Interface für Pi-Clients (Fake & WebSocket)
 abstract class PiClientBase {
@@ -10,6 +11,9 @@ abstract class PiClientBase {
   
   /// Callback wenn sich der Verbindungsstatus ändert
   ConnectionStatusChange? onConnectionStatusChange;
+  
+  /// Callback wenn ein Spieler einen Bust hat (überworfen)
+  BustCallback? onBust;
   
   /// Gibt an, ob der Client verbunden ist
   bool get isConnected;

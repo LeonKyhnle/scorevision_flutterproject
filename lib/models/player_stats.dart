@@ -4,6 +4,7 @@ class PlayerStats {
   final int darts;
   final List<String> lastThree;
   final bool active;
+  final double avg;
 
   const PlayerStats({
     required this.score,
@@ -11,19 +12,18 @@ class PlayerStats {
     required this.darts,
     required this.lastThree,
     required this.active,
+    this.avg = 0.0,
   });
 
-  double get avg => darts == 0 ? 0.0 : (sum / darts) * 3.0;
-}
+  double get average => avg;
 
-// optionales copyWith als Extension (wird vom FakeClient genutzt)
-extension PlayerStatsCopy on PlayerStats {
   PlayerStats copyWith({
     int? score,
     int? sum,
     int? darts,
     List<String>? lastThree,
     bool? active,
+    double? avg,
   }) {
     return PlayerStats(
       score: score ?? this.score,
@@ -31,6 +31,7 @@ extension PlayerStatsCopy on PlayerStats {
       darts: darts ?? this.darts,
       lastThree: lastThree ?? this.lastThree,
       active: active ?? this.active,
+      avg: avg ?? this.avg,
     );
   }
 }

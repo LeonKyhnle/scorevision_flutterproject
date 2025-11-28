@@ -19,6 +19,9 @@ class FakePiClient implements PiClientBase {
 
   @override
   ConnectionStatusChange? onConnectionStatusChange;
+  
+  @override
+  BustCallback? onBust;
 
   @override
   bool get isConnected => _isConnected;
@@ -36,6 +39,7 @@ class FakePiClient implements PiClientBase {
   final Random _random = Random();
   int _targetScore = 501; // Wird durch sendRoster überschrieben
   String _checkoutRule = 'Double'; // 'Single', 'Double', 'Master' - wird durch sendRoster überschrieben
+  bool _isPaused = false; // Pausiert die Simulation
 
   @override
   Future<void> connect() async {
@@ -85,7 +89,12 @@ class FakePiClient implements PiClientBase {
         onPlayerUpdate?.call(id, _stats[id]!);
       }
 
-      // Starte die Wurf-Simulation
+      // Setze Pause zurück und starte die Wurf-Simulation
+      _isPaused = false;
+      _isSwitching = false;
+      _waitingForButton = false;
+      print('[FakePiClient] ▶️  Simulation fortgesetzt');
+      
       _startSimulation();
     }
   }
@@ -112,6 +121,9 @@ class FakePiClient implements PiClientBase {
   }
 
   void _simulateThrow() {
+    // Pausiert? Dann nichts tun
+    if (_isPaused) return;
+    
     final currentId = _playerOrder.firstWhere(
       (id) => _stats[id]?.active == true,
       orElse: () => '',
@@ -150,6 +162,9 @@ class FakePiClient implements PiClientBase {
         _stats[currentId] = bustStats;
         onPlayerUpdate?.call(currentId, bustStats);
         
+        // Informiere GameScreen über den Bust
+        onBust?.call(currentId);
+        
         // Zug sofort beenden
         _handleTurnEnd(currentId);
         return;
@@ -168,6 +183,9 @@ class FakePiClient implements PiClientBase {
       
       _stats[currentId] = bustStats;
       onPlayerUpdate?.call(currentId, bustStats);
+      
+      // Informiere GameScreen über den Bust
+      onBust?.call(currentId);
       
       _handleTurnEnd(currentId);
       return;
@@ -215,6 +233,12 @@ class FakePiClient implements PiClientBase {
     final isWinner = finalScore == 0;
     
     print('[FakePiClient] ${isWinner ? "🏆" : "⏸️"} Zug beendet für $currentId ${isWinner ? "(GEWONNEN!)" : ""}');
+    
+    // Wenn jemand gewonnen hat, pausiere die Simulation
+    if (isWinner) {
+      _isPaused = true;
+      print('[FakePiClient] ⏸️  Simulation pausiert - Leg gewonnen');
+    }
     
     // 1. Sende das Update, dass der Zug beendet ist
     _stats[currentId] = _stats[currentId]!.copyWith(active: false);

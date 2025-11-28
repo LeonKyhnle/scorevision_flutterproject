@@ -24,21 +24,33 @@ class GameOverScreen extends StatelessWidget {
 
     return Scaffold(
       backgroundColor: Brand.bg,
-      appBar: Brand.appBarWithLogo(),
+      appBar: AppBar(
+        backgroundColor: Colors.transparent,
+        elevation: 0,
+        toolbarHeight: 80,
+        centerTitle: true,
+        title: Image.asset(
+          'assets/images/logo.png',
+          height: 80,
+          fit: BoxFit.contain,
+        ),
+      ),
       body: Padding(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.all(20),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const Text(
+            // Header
+            Text(
               "Game Over",
+              textAlign: TextAlign.center,
               style: TextStyle(
-                color: Colors.white,
-                fontWeight: FontWeight.w700,
-                fontSize: 26,
+                color: Brand.textDark,
+                fontWeight: FontWeight.w900,
+                fontSize: 32,
               ),
             ),
-            const SizedBox(height: 20),
+            const SizedBox(height: 24),
 
             // Einstellungen (Mode Card)
             if (settings != null) ...[
@@ -49,53 +61,47 @@ class GameOverScreen extends StatelessWidget {
             // Rangliste
             Expanded(
               child: Container(
-                width: double.infinity,
-                decoration: Brand.panelDecoration.copyWith(
-                  border: Border.all(color: Colors.white24, width: 1),
+                decoration: BoxDecoration(
+                  color: Brand.cardBg,
+                  borderRadius: BorderRadius.circular(20),
+                  border: Border.all(color: Brand.border, width: 2),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withOpacity(0.05),
+                      blurRadius: 10,
+                      offset: const Offset(0, 4),
+                    ),
+                  ],
                 ),
-                padding:
-                const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+                padding: const EdgeInsets.all(24),
                 child: sorted.isEmpty
-                    ? const Center(
+                    ? Center(
                   child: Text(
                     'Keine Ergebnisse vorhanden',
-                    style:
-                    TextStyle(color: Colors.white70, fontSize: 18),
+                    style: TextStyle(
+                      color: Brand.textMedium,
+                      fontSize: 18,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                 )
-                    : LayoutBuilder(
-                  builder: (context, constraints) {
-                    final rows = sorted.length;
-                    final rowHeight =
-                    rows > 0 ? constraints.maxHeight / rows : 0.0;
-
-                    return Column(
-                      children: [
-                        for (int i = 0; i < rows; i++) ...[
-                          SizedBox(
-                            height: rowHeight,
-                            child: Align(
-                              alignment: Alignment.centerLeft,
-                              child: _ResultRow(
-                                rank: i + 1,
-                                name:
-                                (sorted[i]['name'] as String?) ?? '-',
-                                average:
-                                ((sorted[i]['avg'] ?? 0.0) as num)
-                                    .toDouble(),
-                              ),
-                            ),
-                          ),
-                          if (i < rows - 1) const _IndentedDivider(),
-                        ],
-                      ],
-                    );
-                  },
+                    : ListView.separated(
+                  itemCount: sorted.length,
+                  separatorBuilder: (context, index) => Divider(
+                    color: Brand.textLight.withOpacity(0.3),
+                    height: 32,
+                    thickness: 1,
+                  ),
+                  itemBuilder: (context, i) => _ResultRow(
+                    rank: i + 1,
+                    name: (sorted[i]['name'] as String?) ?? '-',
+                    average: ((sorted[i]['avg'] ?? 0.0) as num).toDouble(),
+                  ),
                 ),
               ),
             ),
 
-            const SizedBox(height: 20),
+            const SizedBox(height: 24),
 
             // Buttons: Menü & Neues Spiel
             Row(
@@ -104,32 +110,47 @@ class GameOverScreen extends StatelessWidget {
                   child: ElevatedButton.icon(
                     onPressed: () => Navigator.of(context)
                         .pushNamedAndRemoveUntil('/menu', (r) => false),
-                    icon: const Icon(Icons.home),
-                    label: const Text("Menü"),
+                    icon: const Icon(Icons.home, size: 22),
+                    label: const Text(
+                      "Menü",
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
                     style: ElevatedButton.styleFrom(
                       minimumSize: const Size.fromHeight(56),
                       backgroundColor: Brand.fill,
-                      foregroundColor: Colors.black,
+                      foregroundColor: Brand.textDark,
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(16),
+                        side: const BorderSide(color: Brand.border, width: 2),
                       ),
+                      elevation: 0,
                     ),
                   ),
                 ),
-                const SizedBox(width: 14),
+                const SizedBox(width: 16),
                 Expanded(
                   child: ElevatedButton.icon(
                     onPressed: () => Navigator.of(context)
                         .pushNamedAndRemoveUntil('/', (r) => false),
-                    icon: const Icon(Icons.restart_alt),
-                    label: const Text("Neues Spiel"),
+                    icon: const Icon(Icons.restart_alt, size: 22),
+                    label: const Text(
+                      "Neues Spiel",
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
                     style: ElevatedButton.styleFrom(
                       minimumSize: const Size.fromHeight(56),
-                      backgroundColor: Brand.fill,
-                      foregroundColor: Colors.black,
+                      backgroundColor: Brand.primary,
+                      foregroundColor: Colors.white,
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(16),
                       ),
+                      elevation: 2,
                     ),
                   ),
                 ),
@@ -152,38 +173,28 @@ class _ModeCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      decoration: Brand.panelDecoration.copyWith(
-        border: Border.all(color: Colors.white24, width: 1),
+      decoration: BoxDecoration(
+        color: Brand.cardBg,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: Brand.border, width: 2),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withOpacity(0.05),
+            blurRadius: 10,
+            offset: const Offset(0, 4),
+          ),
+        ],
       ),
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+      padding: const EdgeInsets.all(20),
       child: Wrap(
         spacing: 12,
-        runSpacing: 10,
+        runSpacing: 12,
         children: [
           _Chip(text: 'Punktzahl: ${settings.points}'),
           _Chip(text: 'Checkout: ${settings.checkout}'),
           _Chip(text: 'Legs/Satz: ${settings.legsPerSet}'),
           _Chip(text: 'Sätze (Best-of): ${settings.bestOfSets}'),
         ],
-      ),
-    );
-  }
-}
-
-// ---------------------------
-// Divider mit Einrückung
-// ---------------------------
-class _IndentedDivider extends StatelessWidget {
-  const _IndentedDivider({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    // 40 (Avatar-Durchmesser) + 20 (Abstand) = 60
-    return const Padding(
-      padding: EdgeInsets.only(left: 60.0),
-      child: Divider(
-        color: Colors.white24,
-        height: 1,
       ),
     );
   }
@@ -212,7 +223,7 @@ class _ResultRow extends StatelessWidget {
       case 3:
         return const Color(0xFFCD7F32); // Bronze
       default:
-        return const Color(0xFF000000); // Schwarz
+        return Brand.fill; // Grau
     }
   }
 
@@ -221,15 +232,25 @@ class _ResultRow extends StatelessWidget {
     return Row(
       children: [
         // Rang (mit Medaille)
-        CircleAvatar(
-          radius: 20,
-          backgroundColor: _medalColor(rank),
-          child: Text(
-            '$rank',
-            style: TextStyle(
-              color: rank <= 3 ? Colors.black : Colors.white,
-              fontWeight: FontWeight.w900,
-              fontSize: 16,
+        Container(
+          width: 48,
+          height: 48,
+          decoration: BoxDecoration(
+            color: _medalColor(rank),
+            shape: BoxShape.circle,
+            border: Border.all(
+              color: Brand.border,
+              width: 2,
+            ),
+          ),
+          child: Center(
+            child: Text(
+              '$rank',
+              style: const TextStyle(
+                color: Colors.black,
+                fontWeight: FontWeight.w900,
+                fontSize: 20,
+              ),
             ),
           ),
         ),
@@ -239,22 +260,30 @@ class _ResultRow extends StatelessWidget {
         Expanded(
           child: Text(
             name,
-            style: const TextStyle(
-              color: Colors.white,
-              fontSize: 20,
-              fontWeight: FontWeight.w600,
+            style: TextStyle(
+              color: Brand.textDark,
+              fontSize: 22,
+              fontWeight: FontWeight.w700,
             ),
             overflow: TextOverflow.ellipsis,
           ),
         ),
 
         // Average
-        Text(
-          'Ø ${average.toStringAsFixed(1)}',
-          style: const TextStyle(
-            color: Colors.white70,
-            fontWeight: FontWeight.w700,
-            fontSize: 18,
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+          decoration: BoxDecoration(
+            color: Brand.primary.withOpacity(0.1),
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: Brand.primary, width: 2),
+          ),
+          child: Text(
+            'Ø ${average.toStringAsFixed(1)}',
+            style: TextStyle(
+              color: Brand.primary,
+              fontWeight: FontWeight.w900,
+              fontSize: 20,
+            ),
           ),
         ),
       ],
@@ -272,17 +301,17 @@ class _Chip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
       decoration: BoxDecoration(
         color: Brand.fill,
-        borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: Brand.border, width: 1),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: Brand.border, width: 2),
       ),
       child: Text(
         text,
-        style: const TextStyle(
-          color: Colors.black,
-          fontSize: 13,
+        style: TextStyle(
+          color: Brand.textDark,
+          fontSize: 14,
           fontWeight: FontWeight.w700,
         ),
       ),

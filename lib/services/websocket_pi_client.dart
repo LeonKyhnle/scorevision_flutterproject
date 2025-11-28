@@ -37,6 +37,9 @@ class WebSocketPiClient implements PiClientBase {
 
   @override
   ConnectionStatusChange? onConnectionStatusChange;
+  
+  @override
+  BustCallback? onBust;
 
   @override
   bool get isConnected => _socket != null;
