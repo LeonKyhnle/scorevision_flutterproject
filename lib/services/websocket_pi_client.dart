@@ -77,7 +77,7 @@ class WebSocketPiClient implements PiClientBase {
   }
 
   @override
-  Future<void> sendRoster(List<Map<String, dynamic>> roster, {int? startingScore}) async {
+  Future<void> sendRoster(List<Map<String, dynamic>> roster, {int? startingScore, String? checkout}) async {
     if (_socket == null) {
       print('[WebSocketPiClient] ✗ Nicht verbunden - Roster ignoriert');
       return;
@@ -87,11 +87,12 @@ class WebSocketPiClient implements PiClientBase {
       'type': 'roster',
       'players': roster,
       'startingScore': startingScore ?? 501,
+      'checkout': checkout ?? 'Double',
       'timestamp': DateTime.now().toIso8601String(),
     });
 
     _socket!.add(message);
-    print('[WebSocketPiClient] ✓ Roster gesendet: ${roster.length} Spieler (Starting Score: ${startingScore ?? 501})');
+    print('[WebSocketPiClient] ✓ Roster gesendet: ${roster.length} Spieler (Starting Score: ${startingScore ?? 501}, Checkout: ${checkout ?? 'Double'})');
   }
 
   @override

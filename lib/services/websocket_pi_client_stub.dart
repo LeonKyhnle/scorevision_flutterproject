@@ -32,7 +32,7 @@ class WebSocketPiClient implements PiClientBase {
   }
 
   @override
-  Future<void> sendRoster(List<Map<String, dynamic>> roster, {int? startingScore}) async {
+  Future<void> sendRoster(List<Map<String, dynamic>> roster, {int? startingScore, String? checkout}) async {
     print('[WebSocketPiClient-Stub] ✗ sendRoster() nicht verfügbar im Web-Build');
   }
 

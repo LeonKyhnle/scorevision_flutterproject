@@ -1,8 +1,17 @@
 import 'dart:ui';
 import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
 
-class StartScreen extends StatelessWidget {
+class StartScreen extends StatefulWidget {
   const StartScreen({super.key});
+
+  @override
+  State<StartScreen> createState() => _StartScreenState();
+}
+
+class _StartScreenState extends State<StartScreen> {
+  bool _isLightOn = false;
+  bool _isLoading = false;
 
   // Modernes helles Farbschema
   static const _bg = Color(0xFFF5F7FA);
@@ -12,282 +21,443 @@ class StartScreen extends StatelessWidget {
   static const _accent = Color(0xFFF59E0B);
   static const _cardBg = Colors.white;
 
+  // Funktion zum Umschalten des Lichts
+  Future<void> _toggleLight() async {
+    setState(() {
+      _isLoading = true;
+    });
+
+    try {
+      // Hier musst du die IP-Adresse deiner Dartscheiben-Steuerung eintragen
+      final url = _isLightOn
+          ? 'http://DEINE_IP_ADRESSE/light/off'  // URL zum Ausschalten
+          : 'http://DEINE_IP_ADRESSE/light/on';   // URL zum Einschalten
+
+      final response = await http.get(
+        Uri.parse(url),
+      ).timeout(
+        const Duration(seconds: 5),
+        onTimeout: () {
+          throw Exception('Zeitüberschreitung');
+        },
+      );
+
+      if (response.statusCode == 200) {
+        setState(() {
+          _isLightOn = !_isLightOn;
+        });
+      } else {
+        throw Exception('Fehler beim Schalten');
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Center(
+              child: Text('Verbindungsfehler: ${e.toString()}'),
+            ),
+            duration: const Duration(seconds: 3),
+            behavior: SnackBarBehavior.floating,
+            backgroundColor: Colors.red.shade600,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+            ),
+          ),
+        );
+      }
+    } finally {
+      setState(() {
+        _isLoading = false;
+      });
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
+    // Bildschirmgröße für responsive Design
+    final screenHeight = MediaQuery.of(context).size.height;
+    final screenWidth = MediaQuery.of(context).size.width;
+
+    // Skalierungsfaktoren - nur für sehr sehr kleine Bildschirme (kleine Smartphones)
+    final isSmallScreen = screenHeight < 550;
+    final logoSize = isSmallScreen ? 140.0 : 230.0;
+    final titleSize = isSmallScreen ? 34.0 : 46.0;
+    final subtitleSize = isSmallScreen ? 12.0 : 15.0;
+    final buttonPadding = isSmallScreen ? 12.0 : 16.0;
+    final buttonFontSize = isSmallScreen ? 15.0 : 17.0;
+    final spacing = isSmallScreen ? 12.0 : 24.0;
+    final topSpacing = isSmallScreen ? 50.0 : 60.0; // Platz für Button
+
     return Scaffold(
       backgroundColor: _bg,
-      body: SafeArea(
-        child: Stack(
-          children: [
-            // Moderne Gradient-Blobs im Hintergrund
-            Positioned(
-              top: -100,
-              right: -50,
-              child: Container(
-                width: 300,
-                height: 300,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  gradient: RadialGradient(
-                    colors: [
-                      _primaryLight.withOpacity(0.15),
-                      _primaryLight.withOpacity(0.0),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-            Positioned(
-              top: 150,
-              left: -80,
-              child: Container(
-                width: 250,
-                height: 250,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  gradient: RadialGradient(
-                    colors: [
-                      _secondary.withOpacity(0.12),
-                      _secondary.withOpacity(0.0),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-            Positioned(
-              bottom: -120,
-              right: 20,
-              child: Container(
-                width: 350,
-                height: 350,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  gradient: RadialGradient(
-                    colors: [
-                      _accent.withOpacity(0.1),
-                      _accent.withOpacity(0.0),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-
-            // Hauptinhalt
-            Align(
-              alignment: Alignment.topCenter,
-              child: SingleChildScrollView(
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 20),
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 500),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        // Logo über dem Titel - größer
-                        Center(
-                          child: SizedBox(
-                            width: 230,
-                            height: 230,
-                            child: Image.asset(
-                              'assets/images/start.png',
-                              fit: BoxFit.contain,
-                            ),
-                          ),
-                        ),
-
-                        const SizedBox(height: 20),
-
-                        // Titel mit Gradient
-                        ShaderMask(
-                          shaderCallback: (bounds) => LinearGradient(
-                            begin: Alignment.topLeft,
-                            end: Alignment.bottomRight,
-                            colors: [_primary, _primaryLight],
-                          ).createShader(bounds),
-                          child: const Text(
-                            'ScoreVision',
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                              color: Colors.white,
-                              fontSize: 46,
-                              fontWeight: FontWeight.w800,
-                              letterSpacing: -1.5,
-                              height: 1.1,
-                            ),
-                          ),
-                        ),
-
-                        const SizedBox(height: 8),
-
-                        // Untertitel
-                        Text(
-                          'Dein professionelles Dart-Zählsystem',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            color: Colors.grey.shade600,
-                            fontSize: 15,
-                            fontWeight: FontWeight.w500,
-                            letterSpacing: 0.2,
-                          ),
-                        ),
-
-                        const SizedBox(height: 32),
-
-                        // Spiel starten Button - schmaler
-                        Container(
-                          decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(18),
-                            gradient: LinearGradient(
-                              begin: Alignment.topLeft,
-                              end: Alignment.bottomRight,
-                              colors: [_primary, _primaryLight],
-                            ),
-                            boxShadow: [
-                              BoxShadow(
-                                color: _primary.withOpacity(0.4),
-                                blurRadius: 24,
-                                offset: const Offset(0, 12),
-                              ),
-                            ],
-                          ),
-                          child: Material(
-                            color: Colors.transparent,
-                            child: InkWell(
-                              onTap: () => Navigator.pushNamed(context, '/game'),
-                              borderRadius: BorderRadius.circular(18),
-                              child: Padding(
-                                padding: const EdgeInsets.symmetric(vertical: 16),
-                                child: Row(
-                                  mainAxisAlignment: MainAxisAlignment.center,
-                                  children: [
-                                    Container(
-                                      padding: const EdgeInsets.all(6),
-                                      decoration: BoxDecoration(
-                                        color: Colors.white.withOpacity(0.25),
-                                        shape: BoxShape.circle,
-                                      ),
-                                      child: const Icon(
-                                        Icons.play_arrow_rounded,
-                                        size: 22,
-                                        color: Colors.white,
-                                      ),
-                                    ),
-                                    const SizedBox(width: 12),
-                                    const Text(
-                                      'Spiel starten',
-                                      style: TextStyle(
-                                        color: Colors.white,
-                                        fontSize: 17,
-                                        fontWeight: FontWeight.w700,
-                                        letterSpacing: 0.3,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-
-                        const SizedBox(height: 14),
-
-                        // Statistiken Button - schmaler
-                        Container(
-                          decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(18),
-                            color: _cardBg,
-                            boxShadow: [
-                              BoxShadow(
-                                color: Colors.black.withOpacity(0.06),
-                                blurRadius: 16,
-                                offset: const Offset(0, 6),
-                              ),
-                            ],
-                          ),
-                          child: Material(
-                            color: Colors.transparent,
-                            child: InkWell(
-                              onTap: () => Navigator.pushNamed(context, '/stats'),
-                              borderRadius: BorderRadius.circular(18),
-                              child: Padding(
-                                padding: const EdgeInsets.symmetric(vertical: 14),
-                                child: Row(
-                                  mainAxisAlignment: MainAxisAlignment.center,
-                                  children: [
-                                    Container(
-                                      padding: const EdgeInsets.all(7),
-                                      decoration: BoxDecoration(
-                                        gradient: LinearGradient(
-                                          colors: [_secondary, _secondary.withOpacity(0.8)],
-                                        ),
-                                        shape: BoxShape.circle,
-                                      ),
-                                      child: const Icon(
-                                        Icons.insights_rounded,
-                                        size: 18,
-                                        color: Colors.white,
-                                      ),
-                                    ),
-                                    const SizedBox(width: 12),
-                                    Text(
-                                      'Statistiken',
-                                      style: TextStyle(
-                                        color: Colors.grey.shade800,
-                                        fontSize: 16,
-                                        fontWeight: FontWeight.w600,
-                                        letterSpacing: 0.2,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-
-                        const SizedBox(height: 30),
-
-                        // Credits
-                        Column(
-                          children: [
-                            Text(
-                              'Entwickelt von',
-                              style: TextStyle(
-                                color: Colors.grey.shade500,
-                                fontSize: 11,
-                                fontWeight: FontWeight.w500,
-                              ),
-                            ),
-                            const SizedBox(height: 6),
-                            Text(
-                              'Jan-Philipp Niemann, Florian Settler & Leon Kühnle',
-                              textAlign: TextAlign.center,
-                              style: TextStyle(
-                                color: Colors.grey.shade600,
-                                fontSize: 12,
-                                fontWeight: FontWeight.w400,
-                              ),
-                            ),
-                            const SizedBox(height: 12),
-                            Text(
-                              '© ScoreVision – v1.0',
-                              textAlign: TextAlign.center,
-                              style: TextStyle(
-                                color: Colors.grey.shade400,
-                                fontSize: 10,
-                              ),
-                            ),
-                          ],
-                        ),
-
-                        const SizedBox(height: 20),
+      body: ScrollConfiguration(
+        behavior: ScrollConfiguration.of(context).copyWith(
+          scrollbars: false,
+        ),
+        child: SafeArea(
+          child: Stack(
+            children: [
+              // Moderne Gradient-Blobs im Hintergrund
+              Positioned(
+                top: -100,
+                right: -50,
+                child: Container(
+                  width: 300,
+                  height: 300,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    gradient: RadialGradient(
+                      colors: [
+                        _primaryLight.withOpacity(0.15),
+                        _primaryLight.withOpacity(0.0),
                       ],
                     ),
                   ),
                 ),
               ),
-            ),
-          ],
+              Positioned(
+                top: 150,
+                left: -80,
+                child: Container(
+                  width: 250,
+                  height: 250,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    gradient: RadialGradient(
+                      colors: [
+                        _secondary.withOpacity(0.12),
+                        _secondary.withOpacity(0.0),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              Positioned(
+                bottom: -120,
+                right: 20,
+                child: Container(
+                  width: 350,
+                  height: 350,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    gradient: RadialGradient(
+                      colors: [
+                        _accent.withOpacity(0.1),
+                        _accent.withOpacity(0.0),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+
+              // Hauptinhalt
+              Stack(
+                children: [
+                  Align(
+                    alignment: Alignment.topCenter,
+                    child: SingleChildScrollView(
+                      physics: isSmallScreen
+                          ? const ClampingScrollPhysics()
+                          : const NeverScrollableScrollPhysics(),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 10),
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 500),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              // Platz für den Button - responsive
+                              SizedBox(height: topSpacing),
+                              // Logo über dem Titel - responsive
+                              Center(
+                                child: SizedBox(
+                                  width: logoSize,
+                                  height: logoSize,
+                                  child: Image.asset(
+                                    'assets/images/start.png',
+                                    fit: BoxFit.contain,
+                                  ),
+                                ),
+                              ),
+
+                              SizedBox(height: isSmallScreen ? 8 : 16),
+
+                              // Titel mit Gradient
+                              ShaderMask(
+                                shaderCallback: (bounds) => LinearGradient(
+                                  begin: Alignment.topLeft,
+                                  end: Alignment.bottomRight,
+                                  colors: [_primary, _primaryLight],
+                                ).createShader(bounds),
+                                child: Text(
+                                  'ScoreVision',
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(
+                                    color: Colors.white,
+                                    fontSize: titleSize,
+                                    fontWeight: FontWeight.w800,
+                                    letterSpacing: -1.5,
+                                    height: 1.1,
+                                  ),
+                                ),
+                              ),
+
+                              const SizedBox(height: 8),
+
+                              // Untertitel
+                              Text(
+                                'Dein professionelles Dart-Zählsystem',
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  color: Colors.grey.shade600,
+                                  fontSize: subtitleSize,
+                                  fontWeight: FontWeight.w500,
+                                  letterSpacing: 0.2,
+                                ),
+                              ),
+
+                              SizedBox(height: spacing),
+
+                              // Spiel starten Button - schmaler
+                              Container(
+                                decoration: BoxDecoration(
+                                  borderRadius: BorderRadius.circular(18),
+                                  gradient: LinearGradient(
+                                    begin: Alignment.topLeft,
+                                    end: Alignment.bottomRight,
+                                    colors: [_primary, _primaryLight],
+                                  ),
+                                  boxShadow: [
+                                    BoxShadow(
+                                      color: _primary.withOpacity(0.4),
+                                      blurRadius: 24,
+                                      offset: const Offset(0, 12),
+                                    ),
+                                  ],
+                                ),
+                                child: Material(
+                                  color: Colors.transparent,
+                                  child: InkWell(
+                                    onTap: () => Navigator.pushNamed(context, '/game'),
+                                    borderRadius: BorderRadius.circular(18),
+                                    child: Padding(
+                                      padding: EdgeInsets.symmetric(vertical: buttonPadding),
+                                      child: Row(
+                                        mainAxisAlignment: MainAxisAlignment.center,
+                                        children: [
+                                          Container(
+                                            padding: const EdgeInsets.all(6),
+                                            decoration: BoxDecoration(
+                                              color: Colors.white.withOpacity(0.25),
+                                              shape: BoxShape.circle,
+                                            ),
+                                            child: Icon(
+                                              Icons.play_arrow_rounded,
+                                              size: isSmallScreen ? 20 : 22,
+                                              color: Colors.white,
+                                            ),
+                                          ),
+                                          const SizedBox(width: 12),
+                                          Text(
+                                            'Spiel starten',
+                                            style: TextStyle(
+                                              color: Colors.white,
+                                              fontSize: buttonFontSize,
+                                              fontWeight: FontWeight.w700,
+                                              letterSpacing: 0.3,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+
+                              const SizedBox(height: 14),
+
+                              // Statistiken Button - schmaler
+                              Container(
+                                decoration: BoxDecoration(
+                                  borderRadius: BorderRadius.circular(18),
+                                  color: _cardBg,
+                                  boxShadow: [
+                                    BoxShadow(
+                                      color: Colors.black.withOpacity(0.06),
+                                      blurRadius: 16,
+                                      offset: const Offset(0, 6),
+                                    ),
+                                  ],
+                                ),
+                                child: Material(
+                                  color: Colors.transparent,
+                                  child: InkWell(
+                                    onTap: () => Navigator.pushNamed(context, '/stats'),
+                                    borderRadius: BorderRadius.circular(18),
+                                    child: Padding(
+                                      padding: EdgeInsets.symmetric(vertical: isSmallScreen ? 12 : 14),
+                                      child: Row(
+                                        mainAxisAlignment: MainAxisAlignment.center,
+                                        children: [
+                                          Container(
+                                            padding: const EdgeInsets.all(7),
+                                            decoration: BoxDecoration(
+                                              gradient: LinearGradient(
+                                                colors: [_secondary, _secondary.withOpacity(0.8)],
+                                              ),
+                                              shape: BoxShape.circle,
+                                            ),
+                                            child: Icon(
+                                              Icons.insights_rounded,
+                                              size: isSmallScreen ? 16 : 18,
+                                              color: Colors.white,
+                                            ),
+                                          ),
+                                          const SizedBox(width: 12),
+                                          Text(
+                                            'Statistiken',
+                                            style: TextStyle(
+                                              color: Colors.grey.shade800,
+                                              fontSize: isSmallScreen ? 14 : 16,
+                                              fontWeight: FontWeight.w600,
+                                              letterSpacing: 0.2,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+
+                              SizedBox(height: isSmallScreen ? 12 : 20),
+
+                              // Credits
+                              Column(
+                                children: [
+                                  Text(
+                                    'Entwickelt von',
+                                    style: TextStyle(
+                                      color: Colors.grey.shade500,
+                                      fontSize: isSmallScreen ? 10 : 11,
+                                      fontWeight: FontWeight.w500,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 6),
+                                  Text(
+                                    'Jan-Philipp Niemann, Florian Settler & Leon Kühnle',
+                                    textAlign: TextAlign.center,
+                                    style: TextStyle(
+                                      color: Colors.grey.shade600,
+                                      fontSize: isSmallScreen ? 11 : 12,
+                                      fontWeight: FontWeight.w400,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 12),
+                                  Text(
+                                    '© ScoreVision – v1.0',
+                                    textAlign: TextAlign.center,
+                                    style: TextStyle(
+                                      color: Colors.grey.shade400,
+                                      fontSize: isSmallScreen ? 9 : 10,
+                                    ),
+                                  ),
+                                ],
+                              ),
+
+                              SizedBox(height: isSmallScreen ? 10 : 20),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+
+                  // Licht-Button ganz oben links - außerhalb des Padding - responsive
+                  Positioned(
+                    top: 10,
+                    left: 10,
+                    child: Container(
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(isSmallScreen ? 14 : 16),
+                        color: _cardBg,
+                        boxShadow: [
+                          BoxShadow(
+                            color: _isLightOn
+                                ? _accent.withOpacity(0.3)
+                                : Colors.black.withOpacity(0.06),
+                            blurRadius: _isLightOn ? 20 : 16,
+                            offset: const Offset(0, 6),
+                          ),
+                        ],
+                      ),
+                      child: Material(
+                        color: Colors.transparent,
+                        child: InkWell(
+                          onTap: _isLoading ? null : _toggleLight,
+                          borderRadius: BorderRadius.circular(isSmallScreen ? 14 : 16),
+                          child: Padding(
+                            padding: EdgeInsets.symmetric(
+                              horizontal: isSmallScreen ? 12 : 16,
+                              vertical: isSmallScreen ? 10 : 12,
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                if (_isLoading)
+                                  SizedBox(
+                                    width: isSmallScreen ? 18 : 20,
+                                    height: isSmallScreen ? 18 : 20,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2.5,
+                                      color: _accent,
+                                    ),
+                                  )
+                                else
+                                  Container(
+                                    padding: EdgeInsets.all(isSmallScreen ? 5 : 6),
+                                    decoration: BoxDecoration(
+                                      gradient: LinearGradient(
+                                        colors: _isLightOn
+                                            ? [_accent, _accent.withOpacity(0.8)]
+                                            : [
+                                          Colors.grey.shade400,
+                                          Colors.grey.shade500
+                                        ],
+                                      ),
+                                      shape: BoxShape.circle,
+                                    ),
+                                    child: Icon(
+                                      _isLightOn
+                                          ? Icons.lightbulb
+                                          : Icons.lightbulb_outline,
+                                      size: isSmallScreen ? 18 : 20,
+                                      color: Colors.white,
+                                    ),
+                                  ),
+                                SizedBox(width: isSmallScreen ? 6 : 8),
+                                Text(
+                                  _isLightOn ? 'Licht an' : 'Licht aus',
+                                  style: TextStyle(
+                                    color: _isLightOn
+                                        ? _accent
+                                        : Colors.grey.shade700,
+                                    fontSize: isSmallScreen ? 12 : 14,
+                                    fontWeight: FontWeight.w600,
+                                    letterSpacing: 0.2,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
         ),
       ),
     );

@@ -18,8 +18,8 @@ abstract class PiClientBase {
   Future<void> connect();
   
   /// Spieler-Roster an den Pi senden (zu Beginn des Spiels)
-  /// Optional mit startingScore (Standard: 501)
-  Future<void> sendRoster(List<Map<String, dynamic>> roster, {int? startingScore});
+  /// Optional mit startingScore (Standard: 501) und checkout (Standard: 'Double')
+  Future<void> sendRoster(List<Map<String, dynamic>> roster, {int? startingScore, String? checkout});
   
   /// Spieler als aktiv markieren (für manuelle Steuerung)
   Future<void> sendActive(String playerId);
