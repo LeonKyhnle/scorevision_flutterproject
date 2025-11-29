@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'game_screen.dart' show GameSettings;
 import 'players_screen.dart' show Brand;
 
 class GameOverScreen extends StatelessWidget {
@@ -12,7 +11,6 @@ class GameOverScreen extends StatelessWidget {
             {};
     final List<dynamic> results =
     (args['results'] as List<dynamic>? ?? <dynamic>[]);
-    final GameSettings? settings = args['settings'] as GameSettings?;
 
     // Sortiert nach Durchschnitt absteigend
     final sorted = List<Map<String, dynamic>>.from(
@@ -22,139 +20,345 @@ class GameOverScreen extends StatelessWidget {
           ((b['avg'] ?? 0.0) as num).compareTo((a['avg'] ?? 0.0) as num),
     );
 
+    // Responsive Variablen für 14 Zoll Standard
+    final screenHeight = MediaQuery.of(context).size.height;
+    final isSmallScreen = screenHeight < 550;
+    
+    final bannerHeight = isSmallScreen ? 60.0 : 70.0;
+    final bannerTextSize = isSmallScreen ? 18.0 : 22.0;
+    final iconSize = isSmallScreen ? 22.0 : 28.0;
+    final cardPadding = isSmallScreen ? 14.0 : 18.0;
+    final nameSize = isSmallScreen ? 18.0 : 22.0;
+    final avgSize = isSmallScreen ? 15.0 : 18.0;
+    final rankSize = isSmallScreen ? 24.0 : 32.0;
+    final buttonSize = isSmallScreen ? 14.0 : 16.0;
+
     return Scaffold(
       backgroundColor: Brand.bg,
+      drawer: _buildNavigationDrawer(context, isSmallScreen),
       appBar: AppBar(
         backgroundColor: Colors.transparent,
         elevation: 0,
-        toolbarHeight: 80,
-        centerTitle: true,
-        title: Image.asset(
-          'assets/images/logo.png',
-          height: 80,
-          fit: BoxFit.contain,
+        toolbarHeight: isSmallScreen ? 56 : 64,
+        centerTitle: false,
+        leading: Builder(
+          builder: (context) => IconButton(
+            icon: Icon(
+              Icons.menu_rounded,
+              color: Brand.textDark,
+              size: isSmallScreen ? 22 : 26,
+            ),
+            onPressed: () => Scaffold.of(context).openDrawer(),
+          ),
+        ),
+        title: Row(
+          mainAxisAlignment: MainAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            Image.asset(
+              'assets/images/logo.png',
+              height: isSmallScreen ? 60 : 80,
+              fit: BoxFit.contain,
+            ),
+            const SizedBox(width: 10),
+            Text(
+              'ScoreVision',
+              style: TextStyle(
+                fontSize: isSmallScreen ? 20 : 26,
+                fontWeight: FontWeight.w800,
+                color: Brand.textDark,
+                letterSpacing: -0.3,
+              ),
+            ),
+          ],
         ),
       ),
-      body: Padding(
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            // Header
-            Text(
-              "Game Over",
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                color: Brand.textDark,
-                fontWeight: FontWeight.w900,
-                fontSize: 32,
-              ),
+      body: Column(
+        children: [
+          // Lila Banner mit Pokal und "Spiel beendet" als Card
+          Padding(
+            padding: EdgeInsets.fromLTRB(
+              isSmallScreen ? 14 : 18,
+              isSmallScreen ? 8 : 12,
+              isSmallScreen ? 14 : 18,
+              isSmallScreen ? 8 : 12,
             ),
-            const SizedBox(height: 24),
-
-            // Einstellungen (Mode Card)
-            if (settings != null) ...[
-              _ModeCard(settings: settings),
-              const SizedBox(height: 20),
-            ],
-
-            // Rangliste
-            Expanded(
-              child: Container(
-                decoration: BoxDecoration(
-                  color: Brand.cardBg,
-                  borderRadius: BorderRadius.circular(20),
-                  border: Border.all(color: Brand.border, width: 2),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withOpacity(0.05),
-                      blurRadius: 10,
-                      offset: const Offset(0, 4),
-                    ),
-                  ],
+            child: Container(
+              height: bannerHeight,
+              decoration: BoxDecoration(
+                gradient: const LinearGradient(
+                  colors: [Brand.primary, Brand.secondary],
                 ),
-                padding: const EdgeInsets.all(24),
-                child: sorted.isEmpty
-                    ? Center(
-                  child: Text(
-                    'Keine Ergebnisse vorhanden',
+                borderRadius: BorderRadius.circular(16),
+              ),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(
+                    Icons.emoji_events,
+                    color: Colors.white,
+                    size: iconSize,
+                  ),
+                  const SizedBox(width: 12),
+                  Text(
+                    'Spiel beendet',
                     style: TextStyle(
-                      color: Brand.textMedium,
-                      fontSize: 18,
-                      fontWeight: FontWeight.w600,
+                      color: Colors.white,
+                      fontSize: bannerTextSize,
+                      fontWeight: FontWeight.w900,
+                      letterSpacing: 0.3,
                     ),
                   ),
-                )
-                    : ListView.separated(
-                  itemCount: sorted.length,
-                  separatorBuilder: (context, index) => Divider(
-                    color: Brand.textLight.withOpacity(0.3),
-                    height: 32,
-                    thickness: 1,
+                ],
+              ),
+            ),
+          ),
+
+          // Platzierungs-Cards
+          Expanded(
+            child: Padding(
+              padding: EdgeInsets.symmetric(
+                horizontal: isSmallScreen ? 14 : 18,
+              ),
+              child: sorted.isEmpty
+                  ? Center(
+                child: Text(
+                  'Keine Ergebnisse vorhanden',
+                  style: TextStyle(
+                    color: Brand.textMedium,
+                    fontSize: 18,
+                    fontWeight: FontWeight.w600,
                   ),
-                  itemBuilder: (context, i) => _ResultRow(
-                    rank: i + 1,
-                    name: (sorted[i]['name'] as String?) ?? '-',
-                    average: ((sorted[i]['avg'] ?? 0.0) as num).toDouble(),
-                  ),
+                ),
+              )
+                  : ListView.separated(
+                itemCount: sorted.length,
+                separatorBuilder: (context, index) => SizedBox(
+                  height: isSmallScreen ? 10 : 14,
+                ),
+                itemBuilder: (context, i) => _PlacementCard(
+                  rank: i + 1,
+                  name: (sorted[i]['name'] as String?) ?? '-',
+                  average: ((sorted[i]['avg'] ?? 0.0) as num).toDouble(),
+                  cardPadding: cardPadding,
+                  nameSize: nameSize,
+                  avgSize: avgSize,
+                  rankSize: rankSize,
+                  isSmallScreen: isSmallScreen,
                 ),
               ),
             ),
+          ),
 
-            const SizedBox(height: 24),
-
-            // Buttons: Menü & Neues Spiel
-            Row(
+          // Buttons: Menü & Neues Spiel (exakt wie PlayersScreen)
+          Padding(
+            padding: EdgeInsets.all(isSmallScreen ? 14 : 18),
+            child: Row(
               children: [
                 Expanded(
-                  child: ElevatedButton.icon(
-                    onPressed: () => Navigator.of(context)
-                        .pushNamedAndRemoveUntil('/menu', (r) => false),
-                    icon: const Icon(Icons.home, size: 22),
-                    label: const Text(
-                      "Menü",
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w700,
+                  child: SizedBox(
+                    height: isSmallScreen ? 50 : 56,
+                    child: ElevatedButton(
+                      onPressed: () => Navigator.of(context)
+                          .pushNamed('/start'),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: Brand.cardBg,
+                        foregroundColor: Brand.textDark,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                        elevation: 0,
+                        side: const BorderSide(color: Brand.textLight, width: 1.5),
                       ),
-                    ),
-                    style: ElevatedButton.styleFrom(
-                      minimumSize: const Size.fromHeight(56),
-                      backgroundColor: Brand.fill,
-                      foregroundColor: Brand.textDark,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(16),
-                        side: const BorderSide(color: Brand.border, width: 2),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(Icons.home, size: isSmallScreen ? 18 : 20),
+                          const SizedBox(width: 8),
+                          Text(
+                            'Menü',
+                            style: TextStyle(
+                              fontSize: buttonSize,
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: 0.3,
+                            ),
+                          ),
+                        ],
                       ),
-                      elevation: 0,
                     ),
                   ),
                 ),
-                const SizedBox(width: 16),
+                const SizedBox(width: 12),
                 Expanded(
-                  child: ElevatedButton.icon(
-                    onPressed: () => Navigator.of(context)
-                        .pushNamedAndRemoveUntil('/', (r) => false),
-                    icon: const Icon(Icons.restart_alt, size: 22),
-                    label: const Text(
-                      "Neues Spiel",
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w700,
+                  child: SizedBox(
+                    height: isSmallScreen ? 50 : 56,
+                    child: Container(
+                      decoration: BoxDecoration(
+                        gradient: const LinearGradient(
+                          colors: [Brand.primary, Brand.primaryLight],
+                        ),
+                        borderRadius: BorderRadius.circular(14),
                       ),
-                    ),
-                    style: ElevatedButton.styleFrom(
-                      minimumSize: const Size.fromHeight(56),
-                      backgroundColor: Brand.primary,
-                      foregroundColor: Colors.white,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(16),
+                      child: ElevatedButton(
+                        onPressed: () => Navigator.of(context)
+                            .pushNamedAndRemoveUntil('/', (r) => false),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: Colors.transparent,
+                          shadowColor: Colors.transparent,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                        ),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Icon(
+                              Icons.play_arrow_rounded,
+                              color: Colors.white,
+                              size: isSmallScreen ? 20 : 24,
+                            ),
+                            const SizedBox(width: 6),
+                            Text(
+                              'Neues Spiel',
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: buttonSize,
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: 0.3,
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
-                      elevation: 2,
                     ),
                   ),
                 ),
               ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildNavigationDrawer(BuildContext context, bool isSmallScreen) {
+    return Drawer(
+      backgroundColor: Brand.cardBg,
+      child: SafeArea(
+        child: Column(
+          children: [
+            // Header mit Logo
+            Container(
+              padding: EdgeInsets.all(isSmallScreen ? 16 : 24),
+              child: Column(
+                children: [
+                  Image.asset(
+                    'assets/images/logo.png',
+                    height: isSmallScreen ? 50 : 60,
+                    fit: BoxFit.contain,
+                  ),
+                  SizedBox(height: isSmallScreen ? 8 : 12),
+                  Text(
+                    'ScoreVision',
+                    style: TextStyle(
+                      fontSize: isSmallScreen ? 18 : 20,
+                      fontWeight: FontWeight.w800,
+                      color: Brand.textDark,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const Divider(height: 1),
+
+            // Navigation Items
+            ListTile(
+              leading: Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: Brand.primary.withOpacity(0.1),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Icon(
+                  Icons.home_rounded,
+                  color: Brand.primary,
+                  size: isSmallScreen ? 20 : 22,
+                ),
+              ),
+              title: Text(
+                'Start',
+                style: TextStyle(
+                  fontWeight: FontWeight.w600,
+                  fontSize: isSmallScreen ? 14 : 16,
+                ),
+              ),
+              onTap: () {
+                Navigator.pop(context);
+                Navigator.pushNamed(context, '/start');
+              },
+            ),
+            ListTile(
+              leading: Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: Brand.secondary.withOpacity(0.1),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Icon(
+                  Icons.play_arrow_rounded,
+                  color: Brand.secondary,
+                  size: isSmallScreen ? 20 : 22,
+                ),
+              ),
+              title: Text(
+                'Neues Spiel',
+                style: TextStyle(
+                  fontWeight: FontWeight.w600,
+                  fontSize: isSmallScreen ? 14 : 16,
+                ),
+              ),
+              onTap: () {
+                Navigator.pop(context);
+                Navigator.of(context).pushNamedAndRemoveUntil('/', (r) => false);
+              },
+            ),
+            ListTile(
+              leading: Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: Brand.accent.withOpacity(0.1),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Icon(
+                  Icons.insights_rounded,
+                  color: Brand.accent,
+                  size: isSmallScreen ? 20 : 22,
+                ),
+              ),
+              title: Text(
+                'Statistiken',
+                style: TextStyle(
+                  fontWeight: FontWeight.w600,
+                  fontSize: isSmallScreen ? 14 : 16,
+                ),
+              ),
+              onTap: () {
+                Navigator.pop(context);
+                Navigator.pushNamed(context, '/stats');
+              },
+            ),
+            const Spacer(),
+
+            // Footer
+            Padding(
+              padding: EdgeInsets.all(isSmallScreen ? 16 : 20),
+              child: Text(
+                '© ScoreVision – v1.0',
+                style: TextStyle(
+                  color: Brand.textLight,
+                  fontSize: isSmallScreen ? 10 : 11,
+                ),
+              ),
             ),
           ],
         ),
@@ -164,54 +368,27 @@ class GameOverScreen extends StatelessWidget {
 }
 
 // ---------------------------
-// ModeCard
+// Platzierungs-Card
 // ---------------------------
-class _ModeCard extends StatelessWidget {
-  final GameSettings settings;
-  const _ModeCard({required this.settings});
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      decoration: BoxDecoration(
-        color: Brand.cardBg,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: Brand.border, width: 2),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.05),
-            blurRadius: 10,
-            offset: const Offset(0, 4),
-          ),
-        ],
-      ),
-      padding: const EdgeInsets.all(20),
-      child: Wrap(
-        spacing: 12,
-        runSpacing: 12,
-        children: [
-          _Chip(text: 'Punktzahl: ${settings.points}'),
-          _Chip(text: 'Checkout: ${settings.checkout}'),
-          _Chip(text: 'Legs/Satz: ${settings.legsPerSet}'),
-          _Chip(text: 'Sätze (Best-of): ${settings.bestOfSets}'),
-        ],
-      ),
-    );
-  }
-}
-
-// ---------------------------
-// Tabellarische Zeile
-// ---------------------------
-class _ResultRow extends StatelessWidget {
+class _PlacementCard extends StatelessWidget {
   final int rank;
   final String name;
   final double average;
+  final double cardPadding;
+  final double nameSize;
+  final double avgSize;
+  final double rankSize;
+  final bool isSmallScreen;
 
-  const _ResultRow({
+  const _PlacementCard({
     required this.rank,
     required this.name,
     required this.average,
+    required this.cardPadding,
+    required this.nameSize,
+    required this.avgSize,
+    required this.rankSize,
+    required this.isSmallScreen,
   });
 
   Color _medalColor(int r) {
@@ -223,97 +400,121 @@ class _ResultRow extends StatelessWidget {
       case 3:
         return const Color(0xFFCD7F32); // Bronze
       default:
-        return Brand.fill; // Grau
+        return Brand.primary; // Lila
+    }
+  }
+
+  String _placementText(int r) {
+    switch (r) {
+      case 1:
+        return '1. Platz';
+      case 2:
+        return '2. Platz';
+      case 3:
+        return '3. Platz';
+      default:
+        return '$r. Platz';
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    return Row(
-      children: [
-        // Rang (mit Medaille)
-        Container(
-          width: 48,
-          height: 48,
-          decoration: BoxDecoration(
-            color: _medalColor(rank),
-            shape: BoxShape.circle,
-            border: Border.all(
-              color: Brand.border,
-              width: 2,
-            ),
+    return Container(
+      padding: EdgeInsets.all(cardPadding),
+      decoration: BoxDecoration(
+        color: Brand.cardBg,
+        borderRadius: BorderRadius.circular(isSmallScreen ? 14 : 18),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withOpacity(0.06),
+            blurRadius: 16,
+            offset: const Offset(0, 6),
           ),
-          child: Center(
-            child: Text(
-              '$rank',
-              style: const TextStyle(
-                color: Colors.black,
-                fontWeight: FontWeight.w900,
-                fontSize: 20,
+        ],
+      ),
+      child: Row(
+        children: [
+          // Platzierungs-Badge
+          Container(
+            width: isSmallScreen ? 50 : 60,
+            height: isSmallScreen ? 50 : 60,
+            decoration: BoxDecoration(
+              color: _medalColor(rank),
+              shape: BoxShape.circle,
+            ),
+            child: Center(
+              child: Text(
+                '$rank',
+                style: TextStyle(
+                  color: rank <= 3 ? Colors.black : Colors.white,
+                  fontWeight: FontWeight.w900,
+                  fontSize: rankSize,
+                ),
               ),
             ),
           ),
-        ),
-        const SizedBox(width: 20),
+          SizedBox(width: isSmallScreen ? 14 : 16),
 
-        // Name
-        Expanded(
-          child: Text(
-            name,
-            style: TextStyle(
-              color: Brand.textDark,
-              fontSize: 22,
-              fontWeight: FontWeight.w700,
-            ),
-            overflow: TextOverflow.ellipsis,
-          ),
-        ),
-
-        // Average
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-          decoration: BoxDecoration(
-            color: Brand.primary.withOpacity(0.1),
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: Brand.primary, width: 2),
-          ),
-          child: Text(
-            'Ø ${average.toStringAsFixed(1)}',
-            style: TextStyle(
-              color: Brand.primary,
-              fontWeight: FontWeight.w900,
-              fontSize: 20,
+          // Name und Platz
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  _placementText(rank),
+                  style: TextStyle(
+                    color: Brand.textMedium,
+                    fontSize: avgSize - 3,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  name,
+                  style: TextStyle(
+                    color: Brand.textDark,
+                    fontSize: nameSize,
+                    fontWeight: FontWeight.w800,
+                  ),
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ],
             ),
           ),
-        ),
-      ],
-    );
-  }
-}
 
-// ---------------------------
-// Chip-Style
-// ---------------------------
-class _Chip extends StatelessWidget {
-  final String text;
-  const _Chip({required this.text});
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-      decoration: BoxDecoration(
-        color: Brand.fill,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: Brand.border, width: 2),
-      ),
-      child: Text(
-        text,
-        style: TextStyle(
-          color: Brand.textDark,
-          fontSize: 14,
-          fontWeight: FontWeight.w700,
-        ),
+          // Average
+          Container(
+            padding: EdgeInsets.symmetric(
+              horizontal: isSmallScreen ? 12 : 14,
+              vertical: isSmallScreen ? 8 : 10,
+            ),
+            decoration: BoxDecoration(
+              color: Brand.primary.withOpacity(0.08),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: Brand.primary, width: 1.5),
+            ),
+            child: Column(
+              children: [
+                Text(
+                  'Ø',
+                  style: TextStyle(
+                    color: Brand.primary,
+                    fontSize: avgSize - 5,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                Text(
+                  average.toStringAsFixed(1),
+                  style: TextStyle(
+                    color: Brand.primary,
+                    fontWeight: FontWeight.w900,
+                    fontSize: avgSize,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }

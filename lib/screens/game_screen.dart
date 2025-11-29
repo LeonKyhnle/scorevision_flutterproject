@@ -5,27 +5,7 @@ import 'package:flutter/services.dart';
 import '../models/player_stats.dart';
 import '../services/pi_client_base.dart';
 import '../api/score_api.dart' show ScoreApi, todayISO;
-
-class GameSettings {
-  final int points;
-  final String checkout;
-  final int bestOfSets;
-  final int legsPerSet;
-
-  const GameSettings({
-    required this.points,
-    required this.checkout,
-    required this.bestOfSets,
-    required this.legsPerSet,
-  });
-}
-
-class PlayerModel {
-  final String id;
-  final String name;
-
-  const PlayerModel({required this.id, required this.name});
-}
+import 'models.dart'; // << GameSettings und PlayerModel
 
 class Brand {
   static const bg = Color(0xFFF5F7FA);

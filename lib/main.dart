@@ -6,8 +6,11 @@ import 'screens/start_screen.dart';
 import 'screens/players_screen.dart';
 import 'screens/menu_screen.dart';
 import 'screens/stats_screen.dart';
-import 'screens/game_screen.dart';        // GameScreen, GameSettings, PlayerModel
-import 'screens/game_over_screen.dart';   // << NEU: GameOver-Screen
+import 'screens/game_screen.dart';
+import 'screens/game_over_screen.dart';
+
+// Models
+import 'screens/models.dart'; // << GameSettings und PlayerModel
 
 // Comm-Clients (Base + Fake + WebSocket)
 import 'services/pi_client_base.dart';
@@ -56,7 +59,7 @@ class MyApp extends StatelessWidget {
         '/':      (ctx) => const PlayersScreen(),
         '/menu':  (ctx) => const MenuScreen(),
         '/stats': (ctx) => const StatsScreen(),
-        '/gameover': (ctx) => const GameOverScreen(), // << NEU
+        '/gameover': (ctx) => const GameOverScreen(),
       },
 
       // Dynamisch: /game bekommt settings + players + COMM-CLIENT
