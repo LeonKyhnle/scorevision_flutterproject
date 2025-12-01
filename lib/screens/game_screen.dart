@@ -40,16 +40,16 @@ class GameScreen extends StatefulWidget {
 }
 
 class _GameScreenState extends State<GameScreen> {
+  // ========== NUR Display-State - KEINE Spiellogik! ==========
   int _activePlayer = 0;
   final Map<String, PlayerStats> _stats = {};
   final Map<String, List<String>> _displayThrows = {};
   final Map<String, int> _lastMirroredDarts = {};
-  final Set<String> _finished = {};
-  final Map<String, int> _setsWon = {}; // Gewonnene Sets pro Spieler
-  final Map<String, int> _legsWon = {}; // Gewonnene Legs im aktuellen Set pro Spieler
-  final Map<String, int> _totalSum = {}; // Gesamt-Punkte über alle Legs für Average
-  final Map<String, int> _totalDarts = {}; // Gesamt-Darts über alle Legs für Average
-  int _currentSet = 1; // Aktuelles Set (beginnt bei 1)
+
+  // Sets/Legs werden vom Pi empfangen und nur angezeigt
+  final Map<String, int> _setsWon = {};
+  final Map<String, int> _legsWon = {};
+
   bool _finalized = false;
   late final PiClientBase _pi;
   final FocusNode _focusNode = FocusNode();
@@ -58,6 +58,7 @@ class _GameScreenState extends State<GameScreen> {
   void initState() {
     super.initState();
 
+    // Initialisiere Display-State
     for (final p in widget.players) {
       _stats[p.id] = PlayerStats(
         score: widget.settings.points,
@@ -70,59 +71,20 @@ class _GameScreenState extends State<GameScreen> {
       _lastMirroredDarts[p.id] = 0;
       _setsWon[p.id] = 0;
       _legsWon[p.id] = 0;
-      _totalSum[p.id] = 0;
-      _totalDarts[p.id] = 0;
     }
 
     _pi = widget.client;
 
+    // ========== Callbacks - empfangen nur Updates vom Pi! ==========
+
     _pi.onPlayerUpdate = (playerId, stats) {
       final prev = _stats[playerId];
       final wasActive = prev?.active ?? false;
-      final prevScore = prev?.score ?? widget.settings.points;
-      final prevDarts = prev?.darts ?? 0;
-      final prevSum = prev?.sum ?? 0;
-      final prevAvg = prev?.avg ?? 0.0; // Behalte den alten Average
 
-      // Aktualisiere Gesamt-Statistik wenn neue Darts geworfen wurden ODER bei Korrekturen (sum ändert sich)
-      double currentAvg = prevAvg;
-      if (stats.darts > prevDarts) {
-        // Neue Darts geworfen
-        final newDartsThrown = stats.darts - prevDarts;
-        final newPoints = stats.sum - prevSum;
-        
-        _totalDarts[playerId] = (_totalDarts[playerId] ?? 0) + newDartsThrown;
-        _totalSum[playerId] = (_totalSum[playerId] ?? 0) + newPoints;
-        
-        // Berechne neuen Average über alle Legs
-        final totalDarts = _totalDarts[playerId]!;
-        final totalSum = _totalSum[playerId]!;
-        currentAvg = totalDarts > 0 ? (totalSum / totalDarts * 3) : 0.0;
-        
-        print('[GameScreen] 📊 ${_getPlayerName(playerId)} Average: ${currentAvg.toStringAsFixed(1)} (Total: $totalSum pts, $totalDarts darts)');
-      } else if (stats.sum != prevSum && stats.darts > 0) {
-        // Korrektur: Darts gleich, aber Sum hat sich geändert
-        final sumDiff = stats.sum - prevSum;
-        
-        _totalSum[playerId] = (_totalSum[playerId] ?? 0) + sumDiff;
-        
-        // Berechne neuen Average
-        final totalDarts = _totalDarts[playerId]!;
-        final totalSum = _totalSum[playerId]!;
-        currentAvg = totalDarts > 0 ? (totalSum / totalDarts * 3) : 0.0;
-        
-        print('[GameScreen] ✏️  ${_getPlayerName(playerId)} Korrektur - Neuer Average: ${currentAvg.toStringAsFixed(1)} (Total: $totalSum pts, $totalDarts darts)');
-      }
-      
-      // Setze stats mit dem berechneten Average
-      _stats[playerId] = stats.copyWith(avg: currentAvg);
+      // Einfach Stats speichern - KEINE Berechnungen!
+      _stats[playerId] = stats;
 
-      // Leg gewonnen (Score von >0 auf 0)
-      if (stats.score == 0 && prevScore > 0) {
-        _finished.add(playerId);
-        _handleLegWon(playerId);
-      }
-
+      // Aktiven Spieler-Index aktualisieren
       if (stats.active && !wasActive) {
         _lastMirroredDarts[playerId] = stats.darts;
         _displayThrows[playerId] = const ['—', '—', '—'];
@@ -136,24 +98,20 @@ class _GameScreenState extends State<GameScreen> {
         return;
       }
 
+      // Display-Throws aktualisieren
       final baseline = _lastMirroredDarts[playerId] ?? 0;
       if (stats.darts >= baseline) {
-        // Aktualisiere auch bei gleicher Dart-Anzahl (z.B. bei Korrekturen)
         _displayThrows[playerId] = List<String>.from(stats.lastThree);
         _lastMirroredDarts[playerId] = stats.darts;
       }
 
-      if (_allFinished()) {
-        _finalizeGame();
-      }
-
       if (mounted) setState(() {});
     };
-    
-    // Bust-Callback: Zeige Dialog wenn ein Spieler überworfen hat
+
+    // Bust-Callback
     _pi.onBust = (playerId) {
       final playerName = _getPlayerName(playerId);
-      print('[GameScreen] 🚫 BUST von Pi-Client: $playerName');
+      print('[GameScreen] 🚫 BUST: $playerName');
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) {
           _showBustDialog(playerName);
@@ -161,11 +119,58 @@ class _GameScreenState extends State<GameScreen> {
       });
     };
 
+    // Leg gewonnen - vom Pi!
+    _pi.onLegWon = (playerId, legsWon, legsNeeded) {
+      print('[GameScreen] 🏁 ${_getPlayerName(playerId)} gewinnt Leg! ($legsWon/$legsNeeded)');
+
+      // Aktualisiere Anzeige
+      _legsWon[playerId] = legsWon;
+
+      // Leere Wurf-Anzeige für alle Spieler
+      for (final p in widget.players) {
+        _displayThrows[p.id] = const ['—', '—', '—'];
+      }
+
+      if (mounted) setState(() {});
+
+      // Zeige Dialog nach 5 Sekunden
+      Future.delayed(const Duration(seconds: 5), () {
+        if (!mounted) return;
+        _showLegWonDialog(playerId, legsWon, legsNeeded);
+      });
+    };
+
+    // Set gewonnen - vom Pi!
+    _pi.onSetWon = (playerId, setsWon, setsNeeded) {
+      print('[GameScreen] 🏆 ${_getPlayerName(playerId)} gewinnt Set! ($setsWon/$setsNeeded)');
+
+      // Aktualisiere Anzeige
+      _setsWon[playerId] = setsWon;
+      _legsWon[playerId] = 0; // Reset Legs für neues Set
+
+      if (mounted) setState(() {});
+
+      // Zeige Dialog nach 5 Sekunden
+      Future.delayed(const Duration(seconds: 5), () {
+        if (!mounted) return;
+        _showSetWonDialog(playerId, setsWon, setsNeeded);
+      });
+    };
+
+    // Game Over - vom Pi!
+    _pi.onGameOver = (results) {
+      print('[GameScreen] 👑 GAME OVER!');
+      _finalizeGame(results);
+    };
+
+    // Verbinden und Roster senden
     _pi.connect();
     _pi.sendRoster(
       widget.players.map((p) => {'id': p.id, 'name': p.name}).toList(),
       startingScore: widget.settings.points,
       checkout: widget.settings.checkout,
+      bestOfSets: widget.settings.bestOfSets,
+      legsPerSet: widget.settings.legsPerSet,
     );
   }
 
@@ -176,65 +181,15 @@ class _GameScreenState extends State<GameScreen> {
     super.dispose();
   }
 
-  void _handleLegWon(String playerId) {
-    // Prüfe wie viele Spieler noch im Spiel sind (Score > 0)
-    int playersRemaining = 0;
-    for (final p in widget.players) {
-      if ((_stats[p.id]?.score ?? 0) > 0) {
-        playersRemaining++;
-      }
-    }
-    
-    print('[GameScreen] 🎯 ${_getPlayerName(playerId)} auf 0! Noch $playersRemaining Spieler im Spiel');
-    
-    // Leg ist erst vorbei wenn nur noch 1 Spieler übrig ist
-    if (playersRemaining <= 1) {
-      // Alle anderen sind fertig, dieser Spieler gewinnt das Leg
-      _legsWon[playerId] = (_legsWon[playerId] ?? 0) + 1;
-      
-      final legsNeeded = (widget.settings.legsPerSet / 2).ceil(); // Best-of: 3->2, 5->3, 7->4
-      
-      print('[GameScreen] 🏁 ${_getPlayerName(playerId)} gewinnt Leg! (${_legsWon[playerId]}/$legsNeeded)');
-      
-      // Leere die Wurf-Anzeige für alle Spieler
-      for (final p in widget.players) {
-        _displayThrows[p.id] = const ['—', '—', '—'];
-      }
-      
-      if (mounted) setState(() {});
-      
-      // Prüfe ob das Set gewonnen wurde
-      final hasWonSet = _legsWon[playerId]! >= legsNeeded;
-      
-      if (hasWonSet) {
-        // Set gewonnen - überspringe Leg-Dialog
-        Future.delayed(const Duration(seconds: 5), () {
-          if (!mounted) return;
-          _handleSetWon(playerId);
-        });
-      } else {
-        // Leg gewonnen, aber Set geht weiter
-        // Warte 5 Sekunden, dann zeige Dialog
-        Future.delayed(const Duration(seconds: 5), () {
-          if (!mounted) return;
-          _showLegWonDialog(playerId);
-        });
-        
-        // Starte neues Leg nach Dialog
-        Future.delayed(const Duration(seconds: 10), () {
-          if (!mounted) return;
-          print('[GameScreen] 🔄 Starte neues Leg nach Dialog...');
-          _startNewLeg();
-        });
-      }
-    }
+  String _getPlayerName(String playerId) {
+    return widget.players.firstWhere((p) => p.id == playerId, orElse: () => PlayerModel(id: playerId, name: 'Unknown')).name;
   }
-  
-  void _showLegWonDialog(String playerId) {
+
+  // ========== Dialoge ==========
+
+  void _showLegWonDialog(String playerId, int legsWon, int legsNeeded) {
     final playerName = _getPlayerName(playerId);
-    final legsWon = _legsWon[playerId] ?? 0;
-    final legsNeeded = (widget.settings.legsPerSet / 2).ceil();
-    
+
     showDialog(
       context: context,
       barrierDismissible: false,
@@ -315,50 +270,16 @@ class _GameScreenState extends State<GameScreen> {
         ),
       ),
     );
-    
-    // Schließe Dialog automatisch nach 5 Sekunden
+
+    // Auto-Close nach 5 Sekunden
     Future.delayed(const Duration(seconds: 5), () {
-      if (mounted) Navigator.of(context).pop();
+      if (mounted && Navigator.canPop(context)) Navigator.of(context).pop();
     });
   }
-  
-  void _handleSetWon(String playerId) {
-    // Erhöhe Sets für diesen Spieler
-    _setsWon[playerId] = (_setsWon[playerId] ?? 0) + 1;
-    
-    final setsNeeded = (widget.settings.bestOfSets / 2).ceil(); // Best-of: 1->1, 3->2, 5->3
-    
-    print('[GameScreen] 🏆 ${_getPlayerName(playerId)} gewinnt Set ${_currentSet}! (${_setsWon[playerId]}/$setsNeeded)');
-    
-    // Prüfe ob das Match gewonnen wurde
-    if (_setsWon[playerId]! >= setsNeeded) {
-      print('[GameScreen] 👑 ${_getPlayerName(playerId)} GEWINNT DAS MATCH!');
-      
-      // Warte 5 Sekunden, dann zeige Match-Gewonnen Dialog
-      Future.delayed(const Duration(seconds: 5), () {
-        if (!mounted) return;
-        _finalizeGame();
-      });
-    } else {
-      // Set gewonnen, aber Match geht weiter
-      // Zeige "Set gewonnen!" Dialog
-      Future.delayed(const Duration(seconds: 5), () {
-        if (!mounted) return;
-        _showSetWonDialog(playerId);
-      });
-      
-      // Starte neues Set nach Dialog
-      Future.delayed(const Duration(seconds: 10), () {
-        _startNewSet();
-      });
-    }
-  }
-  
-  void _showSetWonDialog(String playerId) {
+
+  void _showSetWonDialog(String playerId, int setsWon, int setsNeeded) {
     final playerName = _getPlayerName(playerId);
-    final setsWon = _setsWon[playerId] ?? 0;
-    final setsNeeded = (widget.settings.bestOfSets / 2).ceil();
-    
+
     showDialog(
       context: context,
       barrierDismissible: false,
@@ -439,13 +360,13 @@ class _GameScreenState extends State<GameScreen> {
         ),
       ),
     );
-    
-    // Schließe Dialog automatisch nach 5 Sekunden
+
+    // Auto-Close nach 5 Sekunden
     Future.delayed(const Duration(seconds: 5), () {
-      if (mounted) Navigator.of(context).pop();
+      if (mounted && Navigator.canPop(context)) Navigator.of(context).pop();
     });
   }
-  
+
   void _showBustDialog(String playerName) {
     showDialog(
       context: context,
@@ -511,100 +432,32 @@ class _GameScreenState extends State<GameScreen> {
         ),
       ),
     );
-    
-    // Schließe Dialog automatisch nach 5 Sekunden
+
+    // Auto-Close nach 5 Sekunden
     Future.delayed(const Duration(seconds: 5), () {
       if (mounted && Navigator.of(context).canPop()) {
         Navigator.of(context).pop();
       }
     });
   }
-  
-  void _startNewLeg() {
-    print('[GameScreen] 🔄 Starte neues Leg...');
-    
-    // Setze Scores zurück, behalte Sets/Legs und Gesamt-Statistik
-    for (final p in widget.players) {
-      // Berechne den aktuellen Gesamt-Average
-      final totalDarts = _totalDarts[p.id] ?? 0;
-      final totalSum = _totalSum[p.id] ?? 0;
-      final overallAvg = totalDarts > 0 ? (totalSum / totalDarts * 3) : 0.0;
-      
-      _stats[p.id] = PlayerStats(
-        score: widget.settings.points,
-        sum: 0,
-        darts: 0,
-        lastThree: const ['—', '—', '—'],
-        active: false,
-        avg: overallAvg, // Behalte den Gesamt-Average
-      );
-      _displayThrows[p.id] = const ['—', '—', '—'];
-      _lastMirroredDarts[p.id] = 0;
-    }
-    
-    _finished.clear();
-    
-    // Sende neues Roster - FakePiClient setzt Simulation automatisch fort
-    _pi.sendRoster(
-      widget.players.map((p) => {'id': p.id, 'name': p.name}).toList(),
-      startingScore: widget.settings.points,
-      checkout: widget.settings.checkout,
-    );
-    
-    if (mounted) setState(() {});
-  }
-  
-  void _startNewSet() {
-    print('[GameScreen] 🔄 Starte Set ${_currentSet + 1}...');
-    
-    _currentSet++;
-    
-    // Setze Legs zurück für neues Set
-    for (final p in widget.players) {
-      _legsWon[p.id] = 0;
-    }
-    
-    _startNewLeg();
-  }
-  
-  String _getPlayerName(String playerId) {
-    return widget.players.firstWhere((p) => p.id == playerId, orElse: () => PlayerModel(id: playerId, name: 'Unknown')).name;
-  }
 
-  bool _allFinished() {
-    for (final p in widget.players) {
-      final s = _stats[p.id];
-      if (s == null || s.score > 0) return false;
-    }
-    return true;
-  }
-
-  Future<void> _finalizeGame() async {
+  Future<void> _finalizeGame(List<Map<String, dynamic>> results) async {
     if (_finalized) return;
     _finalized = true;
 
     try {
       final api = ScoreApi();
       final date = todayISO();
-      for (final p in widget.players) {
-        final s = _stats[p.id]!;
-        await api.savePlayer(name: p.name, average: s.avg, date: date);
+      for (final result in results) {
+        await api.savePlayer(
+          name: result['name'] as String,
+          average: (result['avg'] as num).toDouble(),
+          date: date,
+        );
       }
     } catch (_) {}
 
     if (!mounted) return;
-
-    final results = widget.players.map((p) {
-      final s = _stats[p.id]!;
-      return {
-        'id': p.id,
-        'name': p.name,
-        'avg': s.avg,
-        'sum': s.sum,
-        'darts': s.darts,
-        'score': s.score,
-      };
-    }).toList();
 
     Navigator.of(context).pushReplacementNamed(
       '/gameover',
@@ -632,7 +485,7 @@ class _GameScreenState extends State<GameScreen> {
   Future<bool> _showExitWarning() async {
     final screenHeight = MediaQuery.of(context).size.height;
     final isSmallScreen = screenHeight < 550;
-    
+
     final result = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -647,8 +500,8 @@ class _GameScreenState extends State<GameScreen> {
                 borderRadius: BorderRadius.circular(10),
               ),
               child: Icon(
-                Icons.warning_rounded, 
-                color: Colors.red, 
+                Icons.warning_rounded,
+                color: Colors.red,
                 size: isSmallScreen ? 20 : 24,
               ),
             ),
@@ -689,7 +542,7 @@ class _GameScreenState extends State<GameScreen> {
               backgroundColor: Colors.red,
               foregroundColor: Colors.white,
               padding: EdgeInsets.symmetric(
-                horizontal: isSmallScreen ? 16 : 20, 
+                horizontal: isSmallScreen ? 16 : 20,
                 vertical: isSmallScreen ? 10 : 12,
               ),
               shape: RoundedRectangleBorder(
@@ -715,7 +568,7 @@ class _GameScreenState extends State<GameScreen> {
     // Responsive Variablen
     final screenHeight = MediaQuery.of(context).size.height;
     final isSmallScreen = screenHeight < 550;
-    
+
     return PopScope(
       canPop: false,
       onPopInvoked: (bool didPop) async {
@@ -740,8 +593,8 @@ class _GameScreenState extends State<GameScreen> {
             leading: Builder(
               builder: (context) => IconButton(
                 icon: Icon(
-                  Icons.menu_rounded, 
-                  color: Brand.textDark, 
+                  Icons.menu_rounded,
+                  color: Brand.textDark,
                   size: isSmallScreen ? 22 : 26,
                 ),
                 onPressed: () => Scaffold.of(context).openDrawer(),
@@ -773,7 +626,7 @@ class _GameScreenState extends State<GameScreen> {
                 Container(
                   margin: const EdgeInsets.only(right: 8),
                   padding: EdgeInsets.symmetric(
-                    horizontal: isSmallScreen ? 10 : 12, 
+                    horizontal: isSmallScreen ? 10 : 12,
                     vertical: 6,
                   ),
                   decoration: BoxDecoration(
@@ -784,8 +637,8 @@ class _GameScreenState extends State<GameScreen> {
                   child: Row(
                     children: [
                       Icon(
-                        Icons.keyboard, 
-                        color: Brand.accent, 
+                        Icons.keyboard,
+                        color: Brand.accent,
                         size: isSmallScreen ? 14 : 16,
                       ),
                       const SizedBox(width: 6),
@@ -802,8 +655,8 @@ class _GameScreenState extends State<GameScreen> {
                 ),
               IconButton(
                 icon: Icon(
-                  Icons.help_outline_rounded, 
-                  color: Brand.textMedium, 
+                  Icons.help_outline_rounded,
+                  color: Brand.textMedium,
                   size: isSmallScreen ? 20 : 24,
                 ),
                 onPressed: () => _showHelpDialog(context),
@@ -870,8 +723,8 @@ class _GameScreenState extends State<GameScreen> {
                                     ],
                                   ),
                                   child: Icon(
-                                    Icons.sports_esports_rounded, 
-                                    color: Colors.white, 
+                                    Icons.sports_esports_rounded,
+                                    color: Colors.white,
                                     size: isSmallScreen ? 18 : 20,
                                   ),
                                 ),
@@ -969,8 +822,8 @@ class _GameScreenState extends State<GameScreen> {
               child: Row(
                 children: [
                   Icon(
-                    Icons.sports_esports, 
-                    color: Colors.orange, 
+                    Icons.sports_esports,
+                    color: Colors.orange,
                     size: isSmallScreen ? 18 : 20,
                   ),
                   const SizedBox(width: 10),
@@ -995,13 +848,13 @@ class _GameScreenState extends State<GameScreen> {
                   borderRadius: BorderRadius.circular(10),
                 ),
                 child: Icon(
-                  Icons.home_rounded, 
-                  color: Brand.primary, 
+                  Icons.home_rounded,
+                  color: Brand.primary,
                   size: isSmallScreen ? 20 : 22,
                 ),
               ),
               title: Text(
-                'Start', 
+                'Start',
                 style: TextStyle(
                   fontWeight: FontWeight.w600,
                   fontSize: isSmallScreen ? 14 : 16,
@@ -1024,13 +877,13 @@ class _GameScreenState extends State<GameScreen> {
                   borderRadius: BorderRadius.circular(10),
                 ),
                 child: Icon(
-                  Icons.play_arrow_rounded, 
-                  color: Brand.secondary, 
+                  Icons.play_arrow_rounded,
+                  color: Brand.secondary,
                   size: isSmallScreen ? 20 : 22,
                 ),
               ),
               title: Text(
-                'Neues Spiel', 
+                'Neues Spiel',
                 style: TextStyle(
                   fontWeight: FontWeight.w600,
                   fontSize: isSmallScreen ? 14 : 16,
@@ -1053,13 +906,13 @@ class _GameScreenState extends State<GameScreen> {
                   borderRadius: BorderRadius.circular(10),
                 ),
                 child: Icon(
-                  Icons.insights_rounded, 
-                  color: Brand.accent, 
+                  Icons.insights_rounded,
+                  color: Brand.accent,
                   size: isSmallScreen ? 20 : 22,
                 ),
               ),
               title: Text(
-                'Statistiken', 
+                'Statistiken',
                 style: TextStyle(
                   fontWeight: FontWeight.w600,
                   fontSize: isSmallScreen ? 14 : 16,
@@ -1080,7 +933,7 @@ class _GameScreenState extends State<GameScreen> {
               child: Text(
                 '© ScoreVision – v1.0',
                 style: TextStyle(
-                  color: Brand.textLight, 
+                  color: Brand.textLight,
                   fontSize: isSmallScreen ? 10 : 11,
                 ),
               ),
@@ -1094,7 +947,7 @@ class _GameScreenState extends State<GameScreen> {
   void _showHelpDialog(BuildContext context) {
     final screenHeight = MediaQuery.of(context).size.height;
     final isSmallScreen = screenHeight < 550;
-    
+
     showDialog(
       context: context,
       builder: (context) => Dialog(
@@ -1122,8 +975,8 @@ class _GameScreenState extends State<GameScreen> {
                 child: Row(
                   children: [
                     Icon(
-                      Icons.help_rounded, 
-                      color: Colors.white, 
+                      Icons.help_rounded,
+                      color: Colors.white,
                       size: isSmallScreen ? 24 : 28,
                     ),
                     const SizedBox(width: 12),
@@ -1138,7 +991,7 @@ class _GameScreenState extends State<GameScreen> {
                     const Spacer(),
                     IconButton(
                       icon: Icon(
-                        Icons.close_rounded, 
+                        Icons.close_rounded,
                         color: Colors.white,
                         size: isSmallScreen ? 20 : 24,
                       ),
@@ -1194,9 +1047,9 @@ class _GameScreenState extends State<GameScreen> {
   }
 
   Widget _buildHelpItem({
-    required IconData icon, 
-    required String title, 
-    required String text, 
+    required IconData icon,
+    required String title,
+    required String text,
     required bool isSmallScreen,
   }) {
     return Row(
@@ -1216,19 +1069,19 @@ class _GameScreenState extends State<GameScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                title, 
+                title,
                 style: TextStyle(
-                  color: Brand.textDark, 
-                  fontSize: isSmallScreen ? 13 : 14, 
+                  color: Brand.textDark,
+                  fontSize: isSmallScreen ? 13 : 14,
                   fontWeight: FontWeight.w700,
                 ),
               ),
               const SizedBox(height: 4),
               Text(
-                text, 
+                text,
                 style: TextStyle(
-                  color: Brand.textMedium, 
-                  fontSize: isSmallScreen ? 12 : 13, 
+                  color: Brand.textMedium,
+                  fontSize: isSmallScreen ? 12 : 13,
                   height: 1.4,
                 ),
               ),
@@ -1239,6 +1092,8 @@ class _GameScreenState extends State<GameScreen> {
     );
   }
 }
+
+// ========== UI Components (unverändert) ==========
 
 class _CoolSettingCard extends StatelessWidget {
   final IconData icon;
@@ -1259,7 +1114,7 @@ class _CoolSettingCard extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       padding: EdgeInsets.symmetric(
-        horizontal: isSmallScreen ? 6 : 8, 
+        horizontal: isSmallScreen ? 6 : 8,
         vertical: isSmallScreen ? 4 : 6,
       ),
       decoration: BoxDecoration(
@@ -1440,381 +1295,7 @@ class _PlayersFillArea extends StatelessWidget {
   }
 }
 
-void _showCorrectionDialog(BuildContext context, String playerId, String playerName, int throwIndex, String currentValue, PiClientBase client) {
-  final screenHeight = MediaQuery.of(context).size.height;
-  final isSmallScreen = screenHeight < 550;
-  
-  String multiplier = 'S'; // S, D, T
-  String number = '';
-
-  showDialog(
-    context: context,
-    builder: (context) => StatefulBuilder(
-      builder: (context, setState) {
-        // 25 und 50 nur erlaubt bei Single
-        final allow25 = multiplier == 'S';
-        final allow50 = multiplier == 'S';
-        
-        return Dialog(
-          backgroundColor: Brand.cardBg,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-          child: Container(
-            constraints: BoxConstraints(
-              maxWidth: isSmallScreen ? 340 : 380,
-            ),
-            padding: EdgeInsets.all(isSmallScreen ? 14 : 18),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Row(
-                  children: [
-                    Container(
-                      padding: EdgeInsets.all(isSmallScreen ? 7 : 8),
-                      decoration: BoxDecoration(
-                        gradient: const LinearGradient(colors: [Brand.primary, Brand.primaryLight]),
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: Icon(
-                        Icons.edit, 
-                        color: Colors.white, 
-                        size: isSmallScreen ? 16 : 18,
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Wurf korrigieren',
-                            style: TextStyle(
-                              color: Brand.textDark,
-                              fontSize: isSmallScreen ? 15 : 16,
-                              fontWeight: FontWeight.w800,
-                            ),
-                          ),
-                          Text(
-                            'Wurf ${throwIndex + 1}',
-                            style: TextStyle(
-                              color: Brand.textMedium,
-                              fontSize: isSmallScreen ? 11 : 12,
-                              fontWeight: FontWeight.w500,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    IconButton(
-                      icon: Icon(
-                        Icons.close, 
-                        color: Brand.textMedium,
-                        size: isSmallScreen ? 18 : 20,
-                      ),
-                      onPressed: () => Navigator.pop(context),
-                      padding: EdgeInsets.zero,
-                      constraints: const BoxConstraints(),
-                    ),
-                  ],
-                ),
-                SizedBox(height: isSmallScreen ? 12 : 14),
-                Container(
-                  padding: EdgeInsets.symmetric(
-                    horizontal: isSmallScreen ? 10 : 12,
-                    vertical: isSmallScreen ? 8 : 10,
-                  ),
-                  decoration: BoxDecoration(
-                    color: Brand.bg,
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Column(
-                    children: [
-                      Text(
-                        'Aktuell: $currentValue',
-                        style: TextStyle(
-                          color: Brand.textMedium,
-                          fontSize: isSmallScreen ? 11 : 12,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      Text(
-                        number.isEmpty ? '—' : (number == '0' ? 'Miss' : (multiplier == 'S' ? number : '$multiplier$number')),
-                        style: TextStyle(
-                          color: Brand.textDark,
-                          fontSize: isSmallScreen ? 24 : 28,
-                          fontWeight: FontWeight.w900,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                SizedBox(height: isSmallScreen ? 10 : 12),
-                Text(
-                  'Multiplikator',
-                  style: TextStyle(
-                    color: Brand.textMedium,
-                    fontSize: isSmallScreen ? 10 : 11,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                const SizedBox(height: 6),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                  children: [
-                    _MultiplierButton(
-                      label: 'S',
-                      isSelected: multiplier == 'S',
-                      color: Brand.primary,
-                      onTap: () => setState(() => multiplier = 'S'),
-                      isSmallScreen: isSmallScreen,
-                    ),
-                    _MultiplierButton(
-                      label: 'D',
-                      isSelected: multiplier == 'D',
-                      color: Brand.secondary,
-                      onTap: () => setState(() {
-                        multiplier = 'D';
-                        // Zurücksetzen wenn 25 oder 50 eingegeben war
-                        if (number == '25' || number == '50') {
-                          number = '';
-                        }
-                      }),
-                      isSmallScreen: isSmallScreen,
-                    ),
-                    _MultiplierButton(
-                      label: 'T',
-                      isSelected: multiplier == 'T',
-                      color: Brand.accent,
-                      onTap: () => setState(() {
-                        multiplier = 'T';
-                        // Zurücksetzen wenn 25 oder 50 eingegeben war
-                        if (number == '25' || number == '50') {
-                          number = '';
-                        }
-                      }),
-                      isSmallScreen: isSmallScreen,
-                    ),
-                  ],
-                ),
-                SizedBox(height: isSmallScreen ? 10 : 12),
-                Text(
-                  'Zahl',
-                  style: TextStyle(
-                    color: Brand.textMedium,
-                    fontSize: isSmallScreen ? 10 : 11,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                const SizedBox(height: 6),
-                Wrap(
-                  spacing: isSmallScreen ? 5 : 6,
-                  runSpacing: isSmallScreen ? 5 : 6,
-                  alignment: WrapAlignment.center,
-                  children: [
-                    _NumberButton(
-                      number: 'Miss',
-                      onTap: () => setState(() => number = '0'),
-                      isSmallScreen: isSmallScreen,
-                    ),
-                    for (int i = 1; i <= 20; i++)
-                      _NumberButton(
-                        number: i.toString(),
-                        onTap: () => setState(() => number = i.toString()),
-                        isSmallScreen: isSmallScreen,
-                      ),
-                    _NumberButton(
-                      number: '25',
-                      onTap: allow25 ? () => setState(() => number = '25') : null,
-                      isSmallScreen: isSmallScreen,
-                      isDisabled: !allow25,
-                    ),
-                    _NumberButton(
-                      number: '50',
-                      onTap: allow50 ? () => setState(() => number = '50') : null,
-                      isSmallScreen: isSmallScreen,
-                      isDisabled: !allow50,
-                    ),
-                  ],
-                ),
-                SizedBox(height: isSmallScreen ? 12 : 14),
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextButton(
-                        onPressed: () => Navigator.pop(context),
-                        style: TextButton.styleFrom(
-                          padding: EdgeInsets.symmetric(vertical: isSmallScreen ? 10 : 12),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                        ),
-                        child: Text(
-                          'Abbrechen',
-                          style: TextStyle(
-                            color: Brand.textMedium,
-                            fontWeight: FontWeight.w700,
-                            fontSize: isSmallScreen ? 12 : 13,
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: ElevatedButton(
-                        onPressed: number.isEmpty
-                            ? null
-                            : () async {
-                          String correctedValue;
-                          if (number == '0') {
-                            correctedValue = '0';
-                          } else if (multiplier == 'S') {
-                            correctedValue = 'S$number'; // S5, S20, etc.
-                          } else {
-                            correctedValue = '$multiplier$number';
-                          }
-
-                          // Sende die Korrektur an den Pi-Client mit Index
-                          await client.sendCorrection(playerId, '$throwIndex:$correctedValue');
-
-                          Navigator.pop(context, correctedValue);
-                        },
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: Brand.primary,
-                          foregroundColor: Colors.white,
-                          padding: EdgeInsets.symmetric(vertical: isSmallScreen ? 10 : 12),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                        ),
-                        child: Text(
-                          'Bestätigen',
-                          style: TextStyle(
-                            fontWeight: FontWeight.w700,
-                            fontSize: isSmallScreen ? 12 : 13,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        );
-      },
-    ),
-  ).then((result) {
-    if (result != null) {
-      print('Korrektur für $playerName, Wurf ${throwIndex + 1}: $result');
-    }
-  });
-}
-
-class _MultiplierButton extends StatelessWidget {
-  final String label;
-  final bool isSelected;
-  final Color color;
-  final VoidCallback onTap;
-  final bool isSmallScreen;
-
-  const _MultiplierButton({
-    required this.label,
-    required this.isSelected,
-    required this.color,
-    required this.onTap,
-    required this.isSmallScreen,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        width: isSmallScreen ? 60 : 70,
-        height: isSmallScreen ? 60 : 70,
-        decoration: BoxDecoration(
-          color: isSelected ? color : Colors.white,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(
-            color: color,
-            width: 2,
-          ),
-          boxShadow: isSelected
-              ? [
-            BoxShadow(
-              color: color.withOpacity(0.4),
-              blurRadius: 12,
-              offset: const Offset(0, 4),
-            ),
-          ]
-              : [],
-        ),
-        child: Center(
-          child: Text(
-            label,
-            style: TextStyle(
-              color: isSelected ? Colors.white : color,
-              fontSize: isSmallScreen ? 24 : 28,
-              fontWeight: FontWeight.w900,
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _NumberButton extends StatelessWidget {
-  final String number;
-  final VoidCallback? onTap;
-  final bool isSmallScreen;
-  final bool isDisabled;
-
-  const _NumberButton({
-    required this.number,
-    this.onTap,
-    required this.isSmallScreen,
-    this.isDisabled = false,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: isDisabled ? null : onTap,
-      child: Container(
-        width: isSmallScreen ? 38 : 42,
-        height: isSmallScreen ? 38 : 42,
-        decoration: BoxDecoration(
-          color: isDisabled ? Colors.grey.shade200 : Colors.white,
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(
-            color: isDisabled 
-                ? Colors.grey.shade300 
-                : Brand.primary.withOpacity(0.3),
-            width: 1.5,
-          ),
-          boxShadow: isDisabled ? [] : [
-            BoxShadow(
-              color: Colors.black.withOpacity(0.05),
-              blurRadius: 4,
-              offset: const Offset(0, 2),
-            ),
-          ],
-        ),
-        child: Center(
-          child: Text(
-            number,
-            style: TextStyle(
-              color: isDisabled ? Colors.grey.shade400 : Brand.textDark,
-              fontSize: isSmallScreen ? 13 : 14,
-              fontWeight: FontWeight.w700,
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
+// Korrektur-Dialog wurde entfernt - kommt vom Pi!
 
 class _PlayerCard extends StatelessWidget {
   final String playerId;
@@ -1847,11 +1328,6 @@ class _PlayerCard extends StatelessWidget {
     final scoreText = '${s?.score ?? settings.points}';
     final avgValue = s?.avg ?? 0.0;
     final avgText = 'Ø ${avgValue.toStringAsFixed(1)}';
-    
-    // Debug: Print average
-    if (s != null && s.avg > 0) {
-      print('[_PlayerCard] $name - Average: ${s.avg.toStringAsFixed(1)}');
-    }
 
     return AnimatedContainer(
       duration: const Duration(milliseconds: 200),
@@ -1884,8 +1360,8 @@ class _PlayerCard extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    color: Brand.textDark, 
-                    fontWeight: FontWeight.w700, 
+                    color: Brand.textDark,
+                    fontWeight: FontWeight.w700,
                     fontSize: isSmallScreen ? 18 : 20,
                   ),
                 ),
@@ -1893,18 +1369,18 @@ class _PlayerCard extends StatelessWidget {
               if (highlight)
                 Container(
                   padding: EdgeInsets.symmetric(
-                    horizontal: isSmallScreen ? 8 : 10, 
+                    horizontal: isSmallScreen ? 8 : 10,
                     vertical: isSmallScreen ? 5 : 6,
                   ),
                   decoration: BoxDecoration(
-                    color: Brand.secondary, 
+                    color: Brand.secondary,
                     borderRadius: BorderRadius.circular(8),
                   ),
                   child: Text(
                     'Am Wurf',
                     style: TextStyle(
-                      color: Colors.white, 
-                      fontSize: isSmallScreen ? 10 : 11, 
+                      color: Colors.white,
+                      fontSize: isSmallScreen ? 10 : 11,
                       fontWeight: FontWeight.w700,
                     ),
                   ),
@@ -1928,7 +1404,7 @@ class _PlayerCard extends StatelessWidget {
               SizedBox(height: isSmallScreen ? 8 : 12),
               Container(
                 padding: EdgeInsets.symmetric(
-                  horizontal: isSmallScreen ? 12 : 14, 
+                  horizontal: isSmallScreen ? 12 : 14,
                   vertical: isSmallScreen ? 5 : 6,
                 ),
                 decoration: BoxDecoration(
@@ -1938,8 +1414,8 @@ class _PlayerCard extends StatelessWidget {
                 child: Text(
                   avgText,
                   style: TextStyle(
-                    color: Brand.primary, 
-                    fontSize: isSmallScreen ? 13 : 15, 
+                    color: Brand.primary,
+                    fontSize: isSmallScreen ? 13 : 15,
                     fontWeight: FontWeight.w700,
                   ),
                 ),
@@ -1953,8 +1429,8 @@ class _PlayerCard extends StatelessWidget {
               Text(
                 'Letzte Würfe',
                 style: TextStyle(
-                  color: Brand.textMedium, 
-                  fontSize: isSmallScreen ? 11 : 12, 
+                  color: Brand.textMedium,
+                  fontSize: isSmallScreen ? 11 : 12,
                   fontWeight: FontWeight.w600,
                 ),
               ),
@@ -1966,7 +1442,6 @@ class _PlayerCard extends StatelessWidget {
                     padding: EdgeInsets.only(right: i < 2 ? (isSmallScreen ? 6.0 : 8.0) : 0),
                     child: _ThrowBadge(
                       text: throwsToShow[i],
-                      onTap: () => _showCorrectionDialog(context, playerId, name, i, throwsToShow[i], client),
                       isSmallScreen: isSmallScreen,
                     ),
                   );
@@ -1980,7 +1455,7 @@ class _PlayerCard extends StatelessWidget {
             children: [
               Container(
                 padding: EdgeInsets.symmetric(
-                  horizontal: isSmallScreen ? 10 : 12, 
+                  horizontal: isSmallScreen ? 10 : 12,
                   vertical: isSmallScreen ? 5 : 6,
                 ),
                 decoration: BoxDecoration(
@@ -2000,8 +1475,8 @@ class _PlayerCard extends StatelessWidget {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Icon(
-                      Icons.emoji_events, 
-                      color: Colors.white, 
+                      Icons.emoji_events,
+                      color: Colors.white,
                       size: isSmallScreen ? 12 : 14,
                     ),
                     const SizedBox(width: 6),
@@ -2019,7 +1494,7 @@ class _PlayerCard extends StatelessWidget {
               const SizedBox(width: 8),
               Container(
                 padding: EdgeInsets.symmetric(
-                  horizontal: isSmallScreen ? 10 : 12, 
+                  horizontal: isSmallScreen ? 10 : 12,
                   vertical: isSmallScreen ? 5 : 6,
                 ),
                 decoration: BoxDecoration(
@@ -2039,8 +1514,8 @@ class _PlayerCard extends StatelessWidget {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Icon(
-                      Icons.sports_score, 
-                      color: Colors.white, 
+                      Icons.sports_score,
+                      color: Colors.white,
                       size: isSmallScreen ? 12 : 14,
                     ),
                     const SizedBox(width: 6),
@@ -2065,42 +1540,37 @@ class _PlayerCard extends StatelessWidget {
 
 class _ThrowBadge extends StatelessWidget {
   final String text;
-  final VoidCallback? onTap;
   final bool isSmallScreen;
 
   const _ThrowBadge({
-    required this.text, 
-    this.onTap, 
+    required this.text,
     required this.isSmallScreen,
   });
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: text != '—' ? onTap : null,
-      child: Container(
-        padding: EdgeInsets.symmetric(
-          horizontal: isSmallScreen ? 12 : 14, 
-          vertical: isSmallScreen ? 6 : 8,
-        ),
-        decoration: BoxDecoration(
-          gradient: const LinearGradient(colors: [Brand.primary, Brand.primaryLight]),
-          borderRadius: BorderRadius.circular(10),
-          boxShadow: [
-            BoxShadow(
-              color: Brand.primary.withOpacity(0.3), 
-              blurRadius: 8, 
-              offset: const Offset(0, 4),
-            ),
-          ],
-        ),
-        child: Text(
-          text, 
-          style: TextStyle(
-            color: Colors.white, 
-            fontWeight: FontWeight.w700, 
-            fontSize: isSmallScreen ? 12 : 14,
+    return Container(
+      padding: EdgeInsets.symmetric(
+        horizontal: isSmallScreen ? 12 : 14,
+        vertical: isSmallScreen ? 6 : 8,
+      ),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(colors: [Brand.primary, Brand.primaryLight]),
+        borderRadius: BorderRadius.circular(10),
+        boxShadow: [
+          BoxShadow(
+            color: Brand.primary.withOpacity(0.3),
+            blurRadius: 8,
+            offset: const Offset(0, 4),
           ),
+        ],
+      ),
+      child: Text(
+        text,
+        style: TextStyle(
+          color: Colors.white,
+          fontWeight: FontWeight.w700,
+          fontSize: isSmallScreen ? 12 : 14,
         ),
       ),
     );

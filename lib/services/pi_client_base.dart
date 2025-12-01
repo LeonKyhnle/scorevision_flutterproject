@@ -2,7 +2,10 @@ import '../models/player_stats.dart';
 
 typedef PlayerUpdate = void Function(String playerId, PlayerStats stats);
 typedef ConnectionStatusChange = void Function(bool isConnected);
-typedef BustCallback = void Function(String playerId); // NEU: Bust-Callback
+typedef BustCallback = void Function(String playerId);
+typedef LegWonCallback = void Function(String playerId, int legsWon, int legsNeeded);
+typedef SetWonCallback = void Function(String playerId, int setsWon, int setsNeeded);
+typedef GameOverCallback = void Function(List<Map<String, dynamic>> results);
 
 /// Basis-Interface für Pi-Clients (Fake & WebSocket)
 abstract class PiClientBase {
@@ -15,6 +18,15 @@ abstract class PiClientBase {
   /// Callback wenn ein Spieler einen Bust hat (überworfen)
   BustCallback? onBust;
   
+  /// Callback wenn ein Spieler ein Leg gewinnt
+  LegWonCallback? onLegWon;
+  
+  /// Callback wenn ein Spieler ein Set gewinnt
+  SetWonCallback? onSetWon;
+  
+  /// Callback wenn das Spiel zu Ende ist
+  GameOverCallback? onGameOver;
+  
   /// Gibt an, ob der Client verbunden ist
   bool get isConnected;
 
@@ -23,7 +35,13 @@ abstract class PiClientBase {
   
   /// Spieler-Roster an den Pi senden (zu Beginn des Spiels)
   /// Optional mit startingScore (Standard: 501) und checkout (Standard: 'Double')
-  Future<void> sendRoster(List<Map<String, dynamic>> roster, {int? startingScore, String? checkout});
+  Future<void> sendRoster(
+    List<Map<String, dynamic>> roster, {
+    int? startingScore,
+    String? checkout,
+    int? bestOfSets,
+    int? legsPerSet,
+  });
   
   /// Spieler als aktiv markieren (für manuelle Steuerung)
   Future<void> sendActive(String playerId);

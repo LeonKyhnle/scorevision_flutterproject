@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 // Screens
@@ -10,15 +9,11 @@ import 'screens/game_screen.dart';
 import 'screens/game_over_screen.dart';
 
 // Models
-import 'screens/models.dart'; // << GameSettings und PlayerModel
+import 'screens/models.dart';
 
-// Comm-Clients (Base + Fake + WebSocket)
+// Comm-Clients
 import 'services/pi_client_base.dart';
 import 'services/fake_pi_client.dart';
-
-// Wichtig: WebSocket-Client conditional importen (Web nutzt Stub ohne dart:io)
-import 'services/websocket_pi_client.dart'
-if (dart.library.html) 'services/websocket_pi_client_stub.dart';
 
 void main() {
   runApp(const MyApp());
@@ -28,41 +23,36 @@ class MyApp extends StatelessWidget {
   const MyApp({super.key});
 
   /// Toggle: Fake (lokal testen) vs. echter Pi-WebSocket
-  static const bool useFake = true;
-
-  /// WebSocket-Host des Pi (IP:Port)
-  static const String _piHost = '192.168.1.50:8080'; // <- anpassen
-
-  /// WS/WSS-URL je nach Umgebung
-  static String get _wsUrl {
-    // Falls die App im Browser und über HTTPS läuft -> WSS verwenden
-    final useWssOnWeb = kIsWeb && Uri.base.scheme == 'https';
-    final scheme = useWssOnWeb ? 'wss' : 'ws';
-    return '$scheme://$_piHost';
-  }
+  /// Für Entwicklung: true (Fake-Client simuliert alles)
+  /// Für Production: false (echter Pi mit WebSocket)
+  static const bool useFake = true;  // ✅ Für Entwicklung
 
   PiClientBase _createClient() {
-    if (useFake) return FakePiClient();
-    return WebSocketPiClient(Uri.parse(_wsUrl));
+    if (useFake) {
+      return FakePiClient();  // Simuliert automatisch Würfe
+    }
+    // Für später mit echtem Pi:
+    // return WebSocketPiClient(Uri.parse('ws://192.168.1.XXX:8765'));
+    throw UnimplementedError('WebSocket-Client für Production noch nicht konfiguriert');
   }
 
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'Darts',
+      title: 'ScoreVision',
       debugShowCheckedModeBanner: false,
       initialRoute: '/start',
 
       // Statische Routen
       routes: {
         '/start': (ctx) => const StartScreen(),
-        '/':      (ctx) => const PlayersScreen(),
-        '/menu':  (ctx) => const MenuScreen(),
+        '/': (ctx) => const PlayersScreen(),
+        '/menu': (ctx) => const MenuScreen(),
         '/stats': (ctx) => const StatsScreen(),
         '/gameover': (ctx) => const GameOverScreen(),
       },
 
-      // Dynamisch: /game bekommt settings + players + COMM-CLIENT
+      // Dynamisch: /game bekommt settings + players + client
       onGenerateRoute: (RouteSettings settings) {
         if (settings.name == '/game') {
           final args = settings.arguments as Map<String, dynamic>?;
@@ -74,16 +64,15 @@ class MyApp extends StatelessWidget {
           }
 
           final gameSettings = args['settings'] as GameSettings;
-          final players      = args['players']  as List<PlayerModel>;
+          final players = args['players'] as List<PlayerModel>;
 
-          final client = _createClient(); // Comm-Client erzeugen
+          final client = _createClient(); // Fake-Client für Entwicklung
 
           return MaterialPageRoute(
             builder: (_) => GameScreen(
               settings: gameSettings,
               players: players,
-              logoAsset: 'assets/images/logo.png',
-              client: client, // Client injizieren
+              client: client,
             ),
           );
         }
