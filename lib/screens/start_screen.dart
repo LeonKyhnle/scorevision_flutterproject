@@ -1,6 +1,9 @@
 import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
+import 'package:provider/provider.dart';
+import '../services/settings_service.dart';
+import '../translations/app_translations.dart';
 
 class StartScreen extends StatefulWidget {
   const StartScreen({super.key});
@@ -13,13 +16,14 @@ class _StartScreenState extends State<StartScreen> {
   bool _isLightOn = false;
   bool _isLoading = false;
 
-  // Modernes helles Farbschema
-  static const _bg = Color(0xFFF5F7FA);
-  static const _primary = Color(0xFF6366F1);
-  static const _primaryLight = Color(0xFF818CF8);
-  static const _secondary = Color(0xFF10B981);
-  static const _accent = Color(0xFFF59E0B);
-  static const _cardBg = Colors.white;
+  // Helper Getter für Theme-Farben
+  Color get _bg => Theme.of(context).scaffoldBackgroundColor;
+  Color get _primary => Theme.of(context).colorScheme.primary;
+  Color get _primaryLight => Theme.of(context).colorScheme.primaryContainer;
+  Color get _secondary => Theme.of(context).colorScheme.secondary;
+  Color get _accent => Theme.of(context).colorScheme.tertiary;
+  Color get _cardBg => Theme.of(context).colorScheme.surface;
+  Color get _textColor => Theme.of(context).colorScheme.onSurface;
 
   // Funktion zum Umschalten des Lichts
   Future<void> _toggleLight() async {
@@ -74,6 +78,8 @@ class _StartScreenState extends State<StartScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final settings = Provider.of<SettingsService>(context);
+
     // Bildschirmgröße für responsive Design
     final screenHeight = MediaQuery.of(context).size.height;
     final screenWidth = MediaQuery.of(context).size.width;
@@ -89,7 +95,7 @@ class _StartScreenState extends State<StartScreen> {
     final topSpacing = isSmallScreen ? 50.0 : 60.0; // Platz für Button
 
     return Scaffold(
-      backgroundColor: _bg,
+      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       body: ScrollConfiguration(
         behavior: ScrollConfiguration.of(context).copyWith(
           scrollbars: false,
@@ -190,7 +196,7 @@ class _StartScreenState extends State<StartScreen> {
                                   colors: [_primary, _primaryLight],
                                 ).createShader(bounds),
                                 child: Text(
-                                  'ScoreVision',
+                                  'app_title'.tr(settings.language),
                                   textAlign: TextAlign.center,
                                   style: TextStyle(
                                     color: Colors.white,
@@ -206,10 +212,12 @@ class _StartScreenState extends State<StartScreen> {
 
                               // Untertitel
                               Text(
-                                'Dein professionelles Dart-Zählsystem',
+                                settings.language == 'de'
+                                    ? 'Dein professionelles Dart-Zählsystem'
+                                    : 'Your professional dart scoring system',
                                 textAlign: TextAlign.center,
                                 style: TextStyle(
-                                  color: Colors.grey.shade600,
+                                  color: _textColor.withOpacity(0.7),
                                   fontSize: subtitleSize,
                                   fontWeight: FontWeight.w500,
                                   letterSpacing: 0.2,
@@ -259,7 +267,7 @@ class _StartScreenState extends State<StartScreen> {
                                           ),
                                           const SizedBox(width: 12),
                                           Text(
-                                            'Spiel starten',
+                                            'start_game'.tr(settings.language),
                                             style: TextStyle(
                                               color: Colors.white,
                                               fontSize: buttonFontSize,
@@ -315,9 +323,9 @@ class _StartScreenState extends State<StartScreen> {
                                           ),
                                           const SizedBox(width: 12),
                                           Text(
-                                            'Statistiken',
+                                            'statistics'.tr(settings.language),
                                             style: TextStyle(
-                                              color: Colors.grey.shade800,
+                                              color: _textColor,
                                               fontSize: isSmallScreen ? 14 : 16,
                                               fontWeight: FontWeight.w600,
                                               letterSpacing: 0.2,
@@ -336,9 +344,9 @@ class _StartScreenState extends State<StartScreen> {
                               Column(
                                 children: [
                                   Text(
-                                    'Entwickelt von',
+                                    settings.language == 'de' ? 'Entwickelt von' : 'Developed by',
                                     style: TextStyle(
-                                      color: Colors.grey.shade500,
+                                      color: _textColor.withOpacity(0.5),
                                       fontSize: isSmallScreen ? 10 : 11,
                                       fontWeight: FontWeight.w500,
                                     ),
@@ -348,7 +356,7 @@ class _StartScreenState extends State<StartScreen> {
                                     'Jan-Philipp Niemann, Florian Settler & Leon Kühnle',
                                     textAlign: TextAlign.center,
                                     style: TextStyle(
-                                      color: Colors.grey.shade600,
+                                      color: _textColor.withOpacity(0.6),
                                       fontSize: isSmallScreen ? 11 : 12,
                                       fontWeight: FontWeight.w400,
                                     ),
@@ -358,7 +366,7 @@ class _StartScreenState extends State<StartScreen> {
                                     '© ScoreVision – v1.0',
                                     textAlign: TextAlign.center,
                                     style: TextStyle(
-                                      color: Colors.grey.shade400,
+                                      color: _textColor.withOpacity(0.4),
                                       fontSize: isSmallScreen ? 9 : 10,
                                     ),
                                   ),
@@ -373,7 +381,7 @@ class _StartScreenState extends State<StartScreen> {
                     ),
                   ),
 
-                  // Licht-Button ganz oben links - außerhalb des Padding - responsive
+                  // Licht-Button ganz oben links
                   Positioned(
                     top: 10,
                     left: 10,
@@ -421,8 +429,8 @@ class _StartScreenState extends State<StartScreen> {
                                         colors: _isLightOn
                                             ? [_accent, _accent.withOpacity(0.8)]
                                             : [
-                                          Colors.grey.shade400,
-                                          Colors.grey.shade500
+                                          _textColor.withOpacity(0.4),
+                                          _textColor.withOpacity(0.5)
                                         ],
                                       ),
                                       shape: BoxShape.circle,
@@ -437,11 +445,13 @@ class _StartScreenState extends State<StartScreen> {
                                   ),
                                 SizedBox(width: isSmallScreen ? 6 : 8),
                                 Text(
-                                  _isLightOn ? 'Licht an' : 'Licht aus',
+                                  _isLightOn
+                                      ? (settings.language == 'de' ? 'Licht an' : 'Light on')
+                                      : (settings.language == 'de' ? 'Licht aus' : 'Light off'),
                                   style: TextStyle(
                                     color: _isLightOn
                                         ? _accent
-                                        : Colors.grey.shade700,
+                                        : _textColor.withOpacity(0.7),
                                     fontSize: isSmallScreen ? 12 : 14,
                                     fontWeight: FontWeight.w600,
                                     letterSpacing: 0.2,
@@ -454,9 +464,126 @@ class _StartScreenState extends State<StartScreen> {
                       ),
                     ),
                   ),
+
+                  // Settings Buttons oben rechts
+                  Positioned(
+                    top: 10,
+                    right: 10,
+                    child: Row(
+                      children: [
+                        // Theme Toggle Button
+                        _SettingsButton(
+                          icon: settings.isDarkMode ? Icons.light_mode : Icons.dark_mode,
+                          label: settings.isDarkMode
+                              ? (settings.language == 'de' ? 'Hell' : 'Light')
+                              : (settings.language == 'de' ? 'Dunkel' : 'Dark'),
+                          color: _primary,
+                          onTap: () => settings.toggleTheme(),
+                          isSmallScreen: isSmallScreen,
+                        ),
+
+                        const SizedBox(width: 8),
+
+                        // Language Toggle Button
+                        _SettingsButton(
+                          emoji: settings.language == 'de' ? '🇩🇪' : '🇬🇧',
+                          label: settings.language == 'de' ? 'Deutsch' : 'English',
+                          color: _secondary,
+                          onTap: () => settings.toggleLanguage(),
+                          isSmallScreen: isSmallScreen,
+                        ),
+                      ],
+                    ),
+                  ),
                 ],
               ),
             ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// Settings Button Widget
+class _SettingsButton extends StatelessWidget {
+  final IconData? icon;
+  final String? emoji;
+  final String label;
+  final Color color;
+  final VoidCallback onTap;
+  final bool isSmallScreen;
+
+  const _SettingsButton({
+    this.icon,
+    this.emoji,
+    required this.label,
+    required this.color,
+    required this.onTap,
+    required this.isSmallScreen,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(isSmallScreen ? 14 : 16),
+        color: Colors.white,
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withOpacity(0.06),
+            blurRadius: 16,
+            offset: const Offset(0, 6),
+          ),
+        ],
+      ),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(isSmallScreen ? 14 : 16),
+          child: Padding(
+            padding: EdgeInsets.symmetric(
+              horizontal: isSmallScreen ? 12 : 16,
+              vertical: isSmallScreen ? 10 : 12,
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (icon != null)
+                  Container(
+                    padding: EdgeInsets.all(isSmallScreen ? 5 : 6),
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        colors: [color, color.withOpacity(0.8)],
+                      ),
+                      shape: BoxShape.circle,
+                    ),
+                    child: Icon(
+                      icon,
+                      size: isSmallScreen ? 18 : 20,
+                      color: Colors.white,
+                    ),
+                  )
+                else if (emoji != null)
+                  Text(
+                    emoji!,
+                    style: TextStyle(
+                      fontSize: isSmallScreen ? 20 : 24,
+                    ),
+                  ),
+                SizedBox(width: isSmallScreen ? 6 : 8),
+                Text(
+                  label,
+                  style: TextStyle(
+                    color: color,
+                    fontSize: isSmallScreen ? 12 : 14,
+                    fontWeight: FontWeight.w600,
+                    letterSpacing: 0.2,
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),

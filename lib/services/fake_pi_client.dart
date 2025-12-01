@@ -55,12 +55,12 @@ class FakePiClient implements PiClientBase {
 
   @override
   Future<void> sendRoster(
-    List<Map<String, dynamic>> roster, {
-    int? startingScore,
-    String? checkout,
-    int? bestOfSets,
-    int? legsPerSet,
-  }) async {
+      List<Map<String, dynamic>> roster, {
+        int? startingScore,
+        String? checkout,
+        int? bestOfSets,
+        int? legsPerSet,
+      }) async {
     _players = roster;
     _startingScore = startingScore ?? 501;
     _checkout = checkout ?? 'Double Out';
@@ -115,7 +115,7 @@ class FakePiClient implements PiClientBase {
 
     // Bust-Check
     bool isBust = false;
-    
+
     if (newScore < 0) {
       isBust = true; // Überworfen
     } else if (newScore == 1 && _checkout == 'Double Out') {
@@ -124,12 +124,12 @@ class FakePiClient implements PiClientBase {
       // Bei Double Out muss der letzte Wurf ein Doppel sein!
       // Prüfe ob dartValue ein gültiges Doppel ist
       bool isValidDouble = (dartValue == 50) || // Bull
-                          (dartValue % 2 == 0 && dartValue >= 2 && dartValue <= 40); // D1-D20
+          (dartValue % 2 == 0 && dartValue >= 2 && dartValue <= 40); // D1-D20
       if (!isValidDouble) {
         isBust = true; // Nicht mit Doppel beendet!
       }
     }
-    
+
     if (isBust) {
       print('[FakePiClient] 🚫 BUST! Player $activeId - würde auf $newScore kommen (Dart: ${_formatDart(dartValue)})');
       onBust?.call(activeId);
@@ -137,13 +137,10 @@ class FakePiClient implements PiClientBase {
       // Reset turn
       state.lastThree = ['—', '—', '—'];
       _throwsInTurn = 0;
-      
-      // Pause vor Spielerwechsel
+
+      // Stoppe und warte auf Taste M für Spielerwechsel
       _autoThrowTimer?.cancel();
-      Future.delayed(const Duration(seconds: 3), () {
-        _nextPlayer();
-        _startAutoPlay();
-      });
+      print('[FakePiClient] ⏸️  BUST - Drücke Taste M für Spielerwechsel');
       return;
     }
 
@@ -171,13 +168,10 @@ class FakePiClient implements PiClientBase {
       return;
     }
 
-    // Nach 3 Würfen: Pause, dann nächster Spieler
+    // Nach 3 Würfen: Stoppe und warte auf Taste M
     if (_throwsInTurn >= 3) {
       _autoThrowTimer?.cancel();
-      Future.delayed(const Duration(seconds: 3), () {
-        _nextPlayer();
-        _startAutoPlay();
-      });
+      print('[FakePiClient] ⏸️  3 Würfe abgeschlossen - Drücke Taste M für Spielerwechsel');
     }
   }
 
@@ -338,11 +332,11 @@ class FakePiClient implements PiClientBase {
     for (final id in _playerStates.keys) {
       if (id != nextId) {
         _playerStates[id]!.lastThree = ['—', '—', '—'];
-        _sendPlayerUpdate(id, _playerStates[id]!, 
-          _playerStates[id]!.totalDarts > 0 
-            ? (_playerStates[id]!.totalSum / _playerStates[id]!.totalDarts * 3) 
-            : 0.0,
-          active: false
+        _sendPlayerUpdate(id, _playerStates[id]!,
+            _playerStates[id]!.totalDarts > 0
+                ? (_playerStates[id]!.totalSum / _playerStates[id]!.totalDarts * 3)
+                : 0.0,
+            active: false
         );
       }
     }
@@ -383,7 +377,135 @@ class FakePiClient implements PiClientBase {
 
   @override
   Future<void> sendCorrection(String playerId, String value) async {
-    print('[FakePiClient] ✏️  Korrektur für $playerId: $value (nicht implementiert in Fake)');
+    print('[FakePiClient] ✏️  Korrektur für $playerId: $value');
+
+    final state = _playerStates[playerId];
+    if (state == null) {
+      print('[FakePiClient] ⚠️  Spieler $playerId nicht gefunden');
+      return;
+    }
+
+    // Parse "index:value" Format (z.B. "0:T20", "1:D16", "2:0")
+    final parts = value.split(':');
+    if (parts.length != 2) {
+      print('[FakePiClient] ⚠️  Ungültiges Format: $value (erwartet "index:value")');
+      return;
+    }
+
+    final throwIndex = int.tryParse(parts[0]);
+    final dartString = parts[1];
+
+    if (throwIndex == null || throwIndex < 0 || throwIndex > 2) {
+      print('[FakePiClient] ⚠️  Ungültiger Index: ${parts[0]}');
+      return;
+    }
+
+    // Parse den neuen Wurf-Wert
+    final newDartValue = _parseDartValue(dartString);
+    if (newDartValue == null) {
+      print('[FakePiClient] ⚠️  Ungültiger Wurf-Wert: $dartString');
+      return;
+    }
+
+    // Hole den alten Wurf-Wert an diesem Index
+    final oldDartString = state.lastThree[throwIndex];
+    if (oldDartString == '—') {
+      print('[FakePiClient] ⚠️  Kein Wurf an Index $throwIndex zum Korrigieren');
+      return;
+    }
+
+    final oldDartValue = _parseDartValue(oldDartString) ?? 0;
+
+    // Berechne die Differenz
+    final difference = newDartValue - oldDartValue;
+
+    print('[FakePiClient] 🔄 Ändere Wurf ${throwIndex + 1}: $oldDartString ($oldDartValue) → $dartString ($newDartValue), Diff: $difference');
+
+    // Update Score
+    final newScore = state.score - difference;
+
+    // Bust-Check
+    bool isBust = false;
+    if (newScore < 0) {
+      isBust = true;
+    } else if (newScore == 1 && _checkout == 'Double Out') {
+      isBust = true;
+    } else if (newScore == 0 && _checkout == 'Double Out') {
+      bool isValidDouble = (newDartValue == 50) ||
+          (newDartValue % 2 == 0 && newDartValue >= 2 && newDartValue <= 40);
+      if (!isValidDouble) {
+        isBust = true;
+      }
+    }
+
+    if (isBust) {
+      print('[FakePiClient] 🚫 Korrektur würde zu BUST führen (Score: $newScore)');
+      onBust?.call(playerId);
+
+      // Reset turn
+      state.score = _startingScore;
+      state.currentSum = 0;
+      state.currentDarts = 0;
+      state.lastThree = ['—', '—', '—'];
+
+      final avg = state.totalDarts > 0 ? (state.totalSum / state.totalDarts * 3) : 0.0;
+      _sendPlayerUpdate(playerId, state, avg, active: true);
+      return;
+    }
+
+    // Update State
+    state.score = newScore;
+    state.currentSum += difference;
+    state.totalSum += difference;
+    state.lastThree[throwIndex] = dartString;
+
+    // Berechne Average
+    final avg = state.totalDarts > 0 ? (state.totalSum / state.totalDarts * 3) : 0.0;
+
+    print('[FakePiClient] ✅ Korrektur angewendet: Score=$newScore, CurrentSum=${state.currentSum}, TotalSum=${state.totalSum}, Average=${avg.toStringAsFixed(1)}');
+
+    // Sende Update
+    _sendPlayerUpdate(playerId, state, avg, active: playerId == _players[_activeIndex]['id']);
+
+    // Check ob Leg gewonnen wurde
+    if (newScore == 0) {
+      _autoThrowTimer?.cancel();
+      _handleLegWon(playerId);
+    }
+  }
+
+  int? _parseDartValue(String dartStr) {
+    if (dartStr == '—' || dartStr.isEmpty) return null;
+
+    // "0" → 0
+    if (dartStr == '0') return 0;
+
+    // "50" (Bull) oder "25" (Single Bull)
+    if (dartStr == '50') return 50;
+    if (dartStr == '25') return 25;
+
+    // "T20" → 60, "D16" → 32, "S19" → 19
+    if (dartStr.length >= 2) {
+      final multiplier = dartStr[0];
+      final number = int.tryParse(dartStr.substring(1));
+
+      if (number == null) return null;
+
+      switch (multiplier) {
+        case 'T':
+          return number * 3;
+        case 'D':
+          return number * 2;
+        case 'S':
+          return number;
+        default:
+        // Versuche direkte Zahl zu parsen
+          return int.tryParse(dartStr);
+      }
+    }
+
+    // Fallback: direkte Zahl
+    return int.tryParse(dartStr);
   }
 
   @override
@@ -398,8 +520,16 @@ class FakePiClient implements PiClientBase {
 
   @override
   Future<void> sendNextPlayer() async {
-    print('[FakePiClient] 🔘 Next Player (manuell)');
+    print('[FakePiClient] 🔘 Taste M gedrückt - Spielerwechsel');
+
+    // Stoppe Auto-Throw
+    _autoThrowTimer?.cancel();
+
+    // Wechsel zum nächsten Spieler
     _nextPlayer();
+
+    // Starte Auto-Throw für nächsten Spieler
+    _startAutoPlay();
   }
 
   @override

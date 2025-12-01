@@ -5,7 +5,7 @@ import 'package:flutter/services.dart';
 import '../models/player_stats.dart';
 import '../services/pi_client_base.dart';
 import '../api/score_api.dart' show ScoreApi, todayISO;
-import 'models.dart'; // << GameSettings und PlayerModel
+import 'models.dart';
 
 class Brand {
   static const bg = Color(0xFFF5F7FA);
@@ -1016,16 +1016,14 @@ class _GameScreenState extends State<GameScreen> {
                       _buildHelpItem(
                         icon: Icons.track_changes_rounded,
                         title: 'Würfe',
-                        text: 'Die letzten 3 Würfe werden unten als farbige Badges angezeigt.',
+                        text: 'Die letzten 3 Würfe werden unten als farbige Badges angezeigt. Klicke auf einen Wurf um ihn zu korrigieren.',
                         isSmallScreen: isSmallScreen,
                       ),
                       SizedBox(height: isSmallScreen ? 12 : 16),
                       _buildHelpItem(
                         icon: Icons.swap_horiz_rounded,
                         title: 'Spielerwechsel',
-                        text: widget.showDebugControls
-                            ? 'Drücke Taste "M" um zum nächsten Spieler zu wechseln.'
-                            : 'Nach 3 Würfen drücke den Taster am Gerät zum Wechseln.',
+                        text: 'Der Spieler wird automatisch gewechselt, sobald alle 3 Darts entfernt wurden',
                         isSmallScreen: isSmallScreen,
                       ),
                       SizedBox(height: isSmallScreen ? 12 : 16),
@@ -1295,7 +1293,378 @@ class _PlayersFillArea extends StatelessWidget {
   }
 }
 
-// Korrektur-Dialog wurde entfernt - kommt vom Pi!
+// Original Korrektur-Dialog aus dem Dokument
+void _showCorrectionDialog(BuildContext context, String playerId, String playerName, int throwIndex, String currentValue, PiClientBase client) {
+  final screenHeight = MediaQuery.of(context).size.height;
+  final isSmallScreen = screenHeight < 550;
+
+  String multiplier = 'S';
+  String number = '';
+
+  showDialog(
+    context: context,
+    builder: (context) => StatefulBuilder(
+      builder: (context, setState) {
+        final allow25 = multiplier == 'S';
+        final allow50 = multiplier == 'S';
+
+        return Dialog(
+          backgroundColor: Brand.cardBg,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+          child: Container(
+            constraints: BoxConstraints(
+              maxWidth: isSmallScreen ? 340 : 380,
+            ),
+            padding: EdgeInsets.all(isSmallScreen ? 14 : 18),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Row(
+                  children: [
+                    Container(
+                      padding: EdgeInsets.all(isSmallScreen ? 7 : 8),
+                      decoration: BoxDecoration(
+                        gradient: const LinearGradient(colors: [Brand.primary, Brand.primaryLight]),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Icon(
+                        Icons.edit,
+                        color: Colors.white,
+                        size: isSmallScreen ? 16 : 18,
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Wurf korrigieren',
+                            style: TextStyle(
+                              color: Brand.textDark,
+                              fontSize: isSmallScreen ? 15 : 16,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                          Text(
+                            'Wurf ${throwIndex + 1}',
+                            style: TextStyle(
+                              color: Brand.textMedium,
+                              fontSize: isSmallScreen ? 11 : 12,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    IconButton(
+                      icon: Icon(
+                        Icons.close,
+                        color: Brand.textMedium,
+                        size: isSmallScreen ? 18 : 20,
+                      ),
+                      onPressed: () => Navigator.pop(context),
+                      padding: EdgeInsets.zero,
+                      constraints: const BoxConstraints(),
+                    ),
+                  ],
+                ),
+                SizedBox(height: isSmallScreen ? 12 : 14),
+                Container(
+                  padding: EdgeInsets.symmetric(
+                    horizontal: isSmallScreen ? 10 : 12,
+                    vertical: isSmallScreen ? 8 : 10,
+                  ),
+                  decoration: BoxDecoration(
+                    color: Brand.bg,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Column(
+                    children: [
+                      Text(
+                        'Aktuell: $currentValue',
+                        style: TextStyle(
+                          color: Brand.textMedium,
+                          fontSize: isSmallScreen ? 11 : 12,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        number.isEmpty ? '—' : (number == '0' ? 'Miss' : (multiplier == 'S' ? number : '$multiplier$number')),
+                        style: TextStyle(
+                          color: Brand.textDark,
+                          fontSize: isSmallScreen ? 24 : 28,
+                          fontWeight: FontWeight.w900,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                SizedBox(height: isSmallScreen ? 10 : 12),
+                Text(
+                  'Multiplikator',
+                  style: TextStyle(
+                    color: Brand.textMedium,
+                    fontSize: isSmallScreen ? 10 : 11,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                  children: [
+                    _MultiplierButton(
+                      label: 'S',
+                      isSelected: multiplier == 'S',
+                      color: Brand.primary,
+                      onTap: () => setState(() => multiplier = 'S'),
+                      isSmallScreen: isSmallScreen,
+                    ),
+                    _MultiplierButton(
+                      label: 'D',
+                      isSelected: multiplier == 'D',
+                      color: Brand.secondary,
+                      onTap: () => setState(() {
+                        multiplier = 'D';
+                        if (number == '25' || number == '50') {
+                          number = '';
+                        }
+                      }),
+                      isSmallScreen: isSmallScreen,
+                    ),
+                    _MultiplierButton(
+                      label: 'T',
+                      isSelected: multiplier == 'T',
+                      color: Brand.accent,
+                      onTap: () => setState(() {
+                        multiplier = 'T';
+                        if (number == '25' || number == '50') {
+                          number = '';
+                        }
+                      }),
+                      isSmallScreen: isSmallScreen,
+                    ),
+                  ],
+                ),
+                SizedBox(height: isSmallScreen ? 10 : 12),
+                Text(
+                  'Zahl',
+                  style: TextStyle(
+                    color: Brand.textMedium,
+                    fontSize: isSmallScreen ? 10 : 11,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: isSmallScreen ? 5 : 6,
+                  runSpacing: isSmallScreen ? 5 : 6,
+                  alignment: WrapAlignment.center,
+                  children: [
+                    _NumberButton(
+                      number: 'Miss',
+                      onTap: () => setState(() => number = '0'),
+                      isSmallScreen: isSmallScreen,
+                    ),
+                    for (int i = 1; i <= 20; i++)
+                      _NumberButton(
+                        number: i.toString(),
+                        onTap: () => setState(() => number = i.toString()),
+                        isSmallScreen: isSmallScreen,
+                      ),
+                    _NumberButton(
+                      number: '25',
+                      onTap: allow25 ? () => setState(() => number = '25') : null,
+                      isSmallScreen: isSmallScreen,
+                      isDisabled: !allow25,
+                    ),
+                    _NumberButton(
+                      number: '50',
+                      onTap: allow50 ? () => setState(() => number = '50') : null,
+                      isSmallScreen: isSmallScreen,
+                      isDisabled: !allow50,
+                    ),
+                  ],
+                ),
+                SizedBox(height: isSmallScreen ? 12 : 14),
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextButton(
+                        onPressed: () => Navigator.pop(context),
+                        style: TextButton.styleFrom(
+                          padding: EdgeInsets.symmetric(vertical: isSmallScreen ? 10 : 12),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                        ),
+                        child: Text(
+                          'Abbrechen',
+                          style: TextStyle(
+                            color: Brand.textMedium,
+                            fontWeight: FontWeight.w700,
+                            fontSize: isSmallScreen ? 12 : 13,
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: ElevatedButton(
+                        onPressed: number.isEmpty
+                            ? null
+                            : () async {
+                          String correctedValue;
+                          if (number == '0') {
+                            correctedValue = '0';
+                          } else if (multiplier == 'S') {
+                            correctedValue = 'S$number';
+                          } else {
+                            correctedValue = '$multiplier$number';
+                          }
+
+                          await client.sendCorrection(playerId, '$throwIndex:$correctedValue');
+
+                          Navigator.pop(context, correctedValue);
+                        },
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: Brand.primary,
+                          foregroundColor: Colors.white,
+                          padding: EdgeInsets.symmetric(vertical: isSmallScreen ? 10 : 12),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                        ),
+                        child: Text(
+                          'Bestätigen',
+                          style: TextStyle(
+                            fontWeight: FontWeight.w700,
+                            fontSize: isSmallScreen ? 12 : 13,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    ),
+  ).then((result) {
+    if (result != null) {
+      print('Korrektur für $playerName, Wurf ${throwIndex + 1}: $result');
+    }
+  });
+}
+
+class _MultiplierButton extends StatelessWidget {
+  final String label;
+  final bool isSelected;
+  final Color color;
+  final VoidCallback onTap;
+  final bool isSmallScreen;
+
+  const _MultiplierButton({
+    required this.label,
+    required this.isSelected,
+    required this.color,
+    required this.onTap,
+    required this.isSmallScreen,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        width: isSmallScreen ? 60 : 70,
+        height: isSmallScreen ? 60 : 70,
+        decoration: BoxDecoration(
+          color: isSelected ? color : Colors.white,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(
+            color: color,
+            width: 2,
+          ),
+          boxShadow: isSelected
+              ? [
+            BoxShadow(
+              color: color.withOpacity(0.4),
+              blurRadius: 12,
+              offset: const Offset(0, 4),
+            ),
+          ]
+              : [],
+        ),
+        child: Center(
+          child: Text(
+            label,
+            style: TextStyle(
+              color: isSelected ? Colors.white : color,
+              fontSize: isSmallScreen ? 24 : 28,
+              fontWeight: FontWeight.w900,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _NumberButton extends StatelessWidget {
+  final String number;
+  final VoidCallback? onTap;
+  final bool isSmallScreen;
+  final bool isDisabled;
+
+  const _NumberButton({
+    required this.number,
+    this.onTap,
+    required this.isSmallScreen,
+    this.isDisabled = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: isDisabled ? null : onTap,
+      child: Container(
+        width: isSmallScreen ? 38 : 42,
+        height: isSmallScreen ? 38 : 42,
+        decoration: BoxDecoration(
+          color: isDisabled ? Colors.grey.shade200 : Colors.white,
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(
+            color: isDisabled
+                ? Colors.grey.shade300
+                : Brand.primary.withOpacity(0.3),
+            width: 1.5,
+          ),
+          boxShadow: isDisabled ? [] : [
+            BoxShadow(
+              color: Colors.black.withOpacity(0.05),
+              blurRadius: 4,
+              offset: const Offset(0, 2),
+            ),
+          ],
+        ),
+        child: Center(
+          child: Text(
+            number,
+            style: TextStyle(
+              color: isDisabled ? Colors.grey.shade400 : Brand.textDark,
+              fontSize: isSmallScreen ? 13 : 14,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
 
 class _PlayerCard extends StatelessWidget {
   final String playerId;
@@ -1442,6 +1811,7 @@ class _PlayerCard extends StatelessWidget {
                     padding: EdgeInsets.only(right: i < 2 ? (isSmallScreen ? 6.0 : 8.0) : 0),
                     child: _ThrowBadge(
                       text: throwsToShow[i],
+                      onTap: () => _showCorrectionDialog(context, playerId, name, i, throwsToShow[i], client),
                       isSmallScreen: isSmallScreen,
                     ),
                   );
@@ -1540,37 +1910,42 @@ class _PlayerCard extends StatelessWidget {
 
 class _ThrowBadge extends StatelessWidget {
   final String text;
+  final VoidCallback? onTap;
   final bool isSmallScreen;
 
   const _ThrowBadge({
     required this.text,
+    this.onTap,
     required this.isSmallScreen,
   });
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: EdgeInsets.symmetric(
-        horizontal: isSmallScreen ? 12 : 14,
-        vertical: isSmallScreen ? 6 : 8,
-      ),
-      decoration: BoxDecoration(
-        gradient: const LinearGradient(colors: [Brand.primary, Brand.primaryLight]),
-        borderRadius: BorderRadius.circular(10),
-        boxShadow: [
-          BoxShadow(
-            color: Brand.primary.withOpacity(0.3),
-            blurRadius: 8,
-            offset: const Offset(0, 4),
+    return GestureDetector(
+      onTap: text != '—' ? onTap : null,
+      child: Container(
+        padding: EdgeInsets.symmetric(
+          horizontal: isSmallScreen ? 12 : 14,
+          vertical: isSmallScreen ? 6 : 8,
+        ),
+        decoration: BoxDecoration(
+          gradient: const LinearGradient(colors: [Brand.primary, Brand.primaryLight]),
+          borderRadius: BorderRadius.circular(10),
+          boxShadow: [
+            BoxShadow(
+              color: Brand.primary.withOpacity(0.3),
+              blurRadius: 8,
+              offset: const Offset(0, 4),
+            ),
+          ],
+        ),
+        child: Text(
+          text,
+          style: TextStyle(
+            color: Colors.white,
+            fontWeight: FontWeight.w700,
+            fontSize: isSmallScreen ? 12 : 14,
           ),
-        ],
-      ),
-      child: Text(
-        text,
-        style: TextStyle(
-          color: Colors.white,
-          fontWeight: FontWeight.w700,
-          fontSize: isSmallScreen ? 12 : 14,
         ),
       ),
     );

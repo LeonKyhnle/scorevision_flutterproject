@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
 // Screens
 import 'screens/start_screen.dart';
@@ -7,6 +8,7 @@ import 'screens/menu_screen.dart';
 import 'screens/stats_screen.dart';
 import 'screens/game_screen.dart';
 import 'screens/game_over_screen.dart';
+import 'screens/settings_screen.dart';
 
 // Models
 import 'screens/models.dart';
@@ -15,8 +17,22 @@ import 'screens/models.dart';
 import 'services/pi_client_base.dart';
 import 'services/fake_pi_client.dart';
 
-void main() {
-  runApp(const MyApp());
+// Settings & Theme
+import 'services/settings_service.dart';
+import 'theme/app_themes.dart';
+
+void main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+
+  // Initialisiere Settings Service (lädt gespeicherte Einstellungen)
+  final settingsService = SettingsService();
+
+  runApp(
+    ChangeNotifierProvider.value(
+      value: settingsService,
+      child: const MyApp(),
+    ),
+  );
 }
 
 class MyApp extends StatelessWidget {
@@ -38,9 +54,17 @@ class MyApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final settings = Provider.of<SettingsService>(context);
+
     return MaterialApp(
       title: 'ScoreVision',
       debugShowCheckedModeBanner: false,
+
+      // Theme Setup - reagiert automatisch auf Theme-Änderungen
+      theme: AppThemes.lightTheme,
+      darkTheme: AppThemes.darkTheme,
+      themeMode: settings.themeMode,
+
       initialRoute: '/start',
 
       // Statische Routen
@@ -50,6 +74,7 @@ class MyApp extends StatelessWidget {
         '/menu': (ctx) => const MenuScreen(),
         '/stats': (ctx) => const StatsScreen(),
         '/gameover': (ctx) => const GameOverScreen(),
+        '/settings': (ctx) => const SettingsScreen(), // ✨ Neue Settings Route
       },
 
       // Dynamisch: /game bekommt settings + players + client
@@ -73,6 +98,7 @@ class MyApp extends StatelessWidget {
               settings: gameSettings,
               players: players,
               client: client,
+              showDebugControls: useFake, // Debug-Controls nur im Fake-Modus
             ),
           );
         }
