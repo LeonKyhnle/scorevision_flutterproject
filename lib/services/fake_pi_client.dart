@@ -238,15 +238,12 @@ class FakePiClient implements PiClientBase {
 
     // Set gewonnen?
     if (_legsWon[playerId]! >= legsNeeded) {
-      Future.delayed(const Duration(seconds: 2), () {
+      // Warte kurz, dann sende set_won
+      Future.delayed(const Duration(milliseconds: 500), () {
         _handleSetWon(playerId);
       });
-    } else {
-      // Neues Leg nach 3 Sekunden
-      Future.delayed(const Duration(seconds: 3), () {
-        _startNewLeg();
-      });
     }
+    // Sonst: Warte auf sendLegConfirmed() um neues Leg zu starten
   }
 
   void _handleSetWon(String playerId) {
@@ -257,17 +254,8 @@ class FakePiClient implements PiClientBase {
 
     onSetWon?.call(playerId, _setsWon[playerId]!, setsNeeded);
 
-    // Match gewonnen?
-    if (_setsWon[playerId]! >= setsNeeded) {
-      Future.delayed(const Duration(seconds: 2), () {
-        _handleGameOver();
-      });
-    } else {
-      // Neues Set nach 3 Sekunden
-      Future.delayed(const Duration(seconds: 3), () {
-        _startNewSet();
-      });
-    }
+    // Game Over wird in sendSetConfirmed() geprüft
+    // Sonst: Warte auf sendSetConfirmed() um neues Set zu starten
   }
 
   void _handleGameOver() {
@@ -530,6 +518,34 @@ class FakePiClient implements PiClientBase {
 
     // Starte Auto-Throw für nächsten Spieler
     _startAutoPlay();
+  }
+
+  @override
+  Future<void> sendLegConfirmed(String playerId) async {
+    print('[FakePiClient] 🏁 Leg bestätigt für: $playerId');
+
+    // Starte neues Leg nach Bestätigung
+    _startNewLeg();
+
+    // Restart Auto-Play
+    _startAutoPlay();
+  }
+
+  @override
+  Future<void> sendSetConfirmed(String playerId) async {
+    print('[FakePiClient] 🏆 Set bestätigt für: $playerId');
+
+    final setsNeeded = (_bestOfSets / 2).ceil();
+    if (_setsWon[playerId]! >= setsNeeded) {
+      // Game Over
+      _handleGameOver();
+    } else {
+      // Neues Set
+      _startNewSet();
+
+      // Restart Auto-Play
+      _startAutoPlay();
+    }
   }
 
   @override

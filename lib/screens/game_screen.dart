@@ -133,10 +133,11 @@ class _GameScreenState extends State<GameScreen> {
 
       if (mounted) setState(() {});
 
-      // Zeige Dialog nach 5 Sekunden
-      Future.delayed(const Duration(seconds: 5), () {
-        if (!mounted) return;
-        _showLegWonDialog(playerId, legsWon, legsNeeded);
+      // Zeige Dialog sofort
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          _showLegWonDialog(playerId, legsWon, legsNeeded);
+        }
       });
     };
 
@@ -150,10 +151,11 @@ class _GameScreenState extends State<GameScreen> {
 
       if (mounted) setState(() {});
 
-      // Zeige Dialog nach 5 Sekunden
-      Future.delayed(const Duration(seconds: 5), () {
-        if (!mounted) return;
-        _showSetWonDialog(playerId, setsWon, setsNeeded);
+      // Zeige Dialog sofort
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          _showSetWonDialog(playerId, setsWon, setsNeeded);
+        }
       });
     };
 
@@ -271,9 +273,13 @@ class _GameScreenState extends State<GameScreen> {
       ),
     );
 
-    // Auto-Close nach 5 Sekunden
-    Future.delayed(const Duration(seconds: 5), () {
-      if (mounted && Navigator.canPop(context)) Navigator.of(context).pop();
+    // Auto-Close nach 5 Sekunden + Sende Confirmation
+    Future.delayed(const Duration(seconds: 5), () async {
+      if (mounted && Navigator.canPop(context)) {
+        Navigator.of(context).pop();
+        // ✨ Sende Bestätigung an Pi
+        await _pi.sendLegConfirmed(playerId);
+      }
     });
   }
 
@@ -361,9 +367,13 @@ class _GameScreenState extends State<GameScreen> {
       ),
     );
 
-    // Auto-Close nach 5 Sekunden
-    Future.delayed(const Duration(seconds: 5), () {
-      if (mounted && Navigator.canPop(context)) Navigator.of(context).pop();
+    // Auto-Close nach 5 Sekunden + Sende Confirmation
+    Future.delayed(const Duration(seconds: 5), () async {
+      if (mounted && Navigator.canPop(context)) {
+        Navigator.of(context).pop();
+        // ✨ Sende Bestätigung an Pi
+        await _pi.sendSetConfirmed(playerId);
+      }
     });
   }
 
@@ -1023,7 +1033,9 @@ class _GameScreenState extends State<GameScreen> {
                       _buildHelpItem(
                         icon: Icons.swap_horiz_rounded,
                         title: 'Spielerwechsel',
-                        text: 'Der Spieler wird automatisch gewechselt, sobald alle 3 Darts entfernt wurden',
+                        text: widget.showDebugControls
+                            ? 'Drücke Taste "M" um zum nächsten Spieler zu wechseln.'
+                            : 'Nach 3 Würfen drücke den Taster am Gerät zum Wechseln.',
                         isSmallScreen: isSmallScreen,
                       ),
                       SizedBox(height: isSmallScreen ? 12 : 16),

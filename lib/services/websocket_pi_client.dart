@@ -15,22 +15,22 @@ class WebSocketPiClient implements PiClientBase {
   Timer? _pingTimer;
   int _reconnectAttempts = 0;
   static const int _maxReconnectAttempts = 5;
-  
+
   @override
   PlayerUpdate? onPlayerUpdate;
 
   @override
   ConnectionStatusChange? onConnectionStatusChange;
-  
+
   @override
   BustCallback? onBust;
-  
+
   @override
   LegWonCallback? onLegWon;
-  
+
   @override
   SetWonCallback? onSetWon;
-  
+
   @override
   GameOverCallback? onGameOver;
 
@@ -44,27 +44,27 @@ class WebSocketPiClient implements PiClientBase {
     try {
       print('[WebSocketPiClient-Web] 🔌 Verbinde zu $uri...');
       _socket = html.WebSocket(uri.toString());
-      
+
       _socket!.onOpen.listen((_) {
         _reconnectAttempts = 0;
         onConnectionStatusChange?.call(true);
         print('[WebSocketPiClient-Web] ✓ Verbunden!');
         _startPingTimer();
       });
-      
+
       _socket!.onMessage.listen((html.MessageEvent event) {
         _handleMessage(event.data);
       });
-      
+
       _socket!.onError.listen((event) {
         print('[WebSocketPiClient-Web] ✗ WebSocket-Fehler: $event');
         _handleError(event);
       });
-      
+
       _socket!.onClose.listen((_) {
         _handleDisconnect();
       });
-      
+
     } catch (e) {
       print('[WebSocketPiClient-Web] ✗ Verbindungsfehler: $e');
       _attemptReconnect();
@@ -73,12 +73,12 @@ class WebSocketPiClient implements PiClientBase {
 
   @override
   Future<void> sendRoster(
-    List<Map<String, dynamic>> roster, {
-    int? startingScore,
-    String? checkout,
-    int? bestOfSets,
-    int? legsPerSet,
-  }) async {
+      List<Map<String, dynamic>> roster, {
+        int? startingScore,
+        String? checkout,
+        int? bestOfSets,
+        int? legsPerSet,
+      }) async {
     if (_socket == null || !isConnected) {
       print('[WebSocketPiClient-Web] ✗ Nicht verbunden - Roster ignoriert');
       return;
@@ -168,6 +168,34 @@ class WebSocketPiClient implements PiClientBase {
   }
 
   @override
+  Future<void> sendLegConfirmed(String playerId) async {
+    if (_socket == null || !isConnected) return;
+
+    final message = jsonEncode({
+      'type': 'leg_confirmed',
+      'playerId': playerId,
+      'timestamp': DateTime.now().toIso8601String(),
+    });
+
+    _socket!.send(message);
+    print('[WebSocketPiClient-Web] 🏁 Leg bestätigt für: $playerId');
+  }
+
+  @override
+  Future<void> sendSetConfirmed(String playerId) async {
+    if (_socket == null || !isConnected) return;
+
+    final message = jsonEncode({
+      'type': 'set_confirmed',
+      'playerId': playerId,
+      'timestamp': DateTime.now().toIso8601String(),
+    });
+
+    _socket!.send(message);
+    print('[WebSocketPiClient-Web] 🏆 Set bestätigt für: $playerId');
+  }
+
+  @override
   Future<void> dispose() async {
     _reconnectTimer?.cancel();
     _pingTimer?.cancel();
@@ -200,11 +228,14 @@ class WebSocketPiClient implements PiClientBase {
         case 'game_over':
           _handleGameOver(json);
           break;
+        case 'next_player_auto':
+          _handleNextPlayerAuto(json);
+          break;
         case 'error':
           print('[WebSocketPiClient-Web] ✗ Fehler vom Pi: ${json['message']}');
           break;
         case 'pong':
-          // Ping-Response vom Server
+        // Ping-Response vom Server
           break;
         default:
           print('[WebSocketPiClient-Web] ⚠️  Unbekannter Nachrichtentyp: $type');
@@ -222,10 +253,10 @@ class WebSocketPiClient implements PiClientBase {
       final darts = json['darts'] as int;
       final active = json['active'] as bool? ?? false;
       final avg = (json['avg'] as num?)?.toDouble() ?? 0.0;
-      
+
       final lastThreeRaw = json['lastThree'] as List<dynamic>?;
-      final lastThree = lastThreeRaw?.map((e) => e.toString()).toList() ?? 
-                       const ['—', '—', '—'];
+      final lastThree = lastThreeRaw?.map((e) => e.toString()).toList() ??
+          const ['—', '—', '—'];
 
       final stats = PlayerStats(
         score: score,
@@ -288,6 +319,19 @@ class WebSocketPiClient implements PiClientBase {
     }
   }
 
+  void _handleNextPlayerAuto(Map<String, dynamic> json) {
+    try {
+      final nextPlayerId = json['nextPlayerId'] as String?;
+      print('[WebSocketPiClient-Web] ⏭️  AUTO-WECHSEL zu: ${nextPlayerId ?? "nächster Spieler"}');
+
+      // Der neue aktive Spieler wird automatisch über player_update
+      // mit active: true gesendet, daher keine weitere Aktion nötig
+      // Der game_screen reagiert automatisch auf das active flag
+    } catch (e) {
+      print('[WebSocketPiClient-Web] ✗ Fehler beim Verarbeiten von Auto-Wechsel: $e');
+    }
+  }
+
   void _handleError(dynamic error) {
     print('[WebSocketPiClient-Web] ✗ WebSocket-Fehler: $error');
     onConnectionStatusChange?.call(false);
@@ -311,10 +355,10 @@ class WebSocketPiClient implements PiClientBase {
 
     _reconnectTimer?.cancel();
     _reconnectAttempts++;
-    
+
     final delay = Duration(seconds: _reconnectAttempts * 2);
     print('[WebSocketPiClient-Web] 🔄 Reconnect in ${delay.inSeconds}s (Versuch $_reconnectAttempts/$_maxReconnectAttempts)');
-    
+
     _reconnectTimer = Timer(delay, () {
       connect();
     });
@@ -329,7 +373,7 @@ class WebSocketPiClient implements PiClientBase {
         timer.cancel();
         return;
       }
-      
+
       try {
         final ping = jsonEncode({
           'type': 'ping',
