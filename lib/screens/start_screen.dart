@@ -180,8 +180,9 @@ class _StartScreenState extends State<StartScreen> {
                                   width: logoSize,
                                   height: logoSize,
                                   child: Image.asset(
-                                    'assets/images/start.png',
+                                    'assets/images/logo.png',
                                     fit: BoxFit.contain,
+                                    filterQuality: FilterQuality.high,
                                   ),
                                 ),
                               ),

@@ -17,6 +17,8 @@ class Brand {
   static const textDark = Color(0xFF1F2937);
   static const textMedium = Color(0xFF6B7280);
   static const textLight = Color(0xFF9CA3AF);
+  static const buttonColor1 = Color(0xFFDAAA47);      // Erste Farbe für Gradient
+  static const buttonColor2 = Color(0xFFD39521);      // Zweite Farbe für Gradient
 
   // Alte Konstanten für Rückwärtskompatibilität
   static const appBar = Color(0xFFCED5E4);
@@ -34,10 +36,10 @@ class Brand {
     toolbarHeight: 100,
     backgroundColor: appBar,
     title: Padding(
-      padding: const EdgeInsets.only(top: 12.0, bottom: 8.0),
+      padding: const EdgeInsets.only(top: 8.0, bottom: 8.0),
       child: Image.asset(
         'assets/images/logo.png',
-        height: 200,
+        height: 100,
         fit: BoxFit.contain,
       ),
     ),
@@ -201,14 +203,14 @@ class _PlayersScreenState extends State<PlayersScreen> {
     // Responsive Variablen
     final screenHeight = MediaQuery.of(context).size.height;
     final isSmallScreen = screenHeight < 550;
-    
+
     final titleSize = isSmallScreen ? 22.0 : 26.0;
     final subtitleSize = isSmallScreen ? 12.0 : 14.0;
-    final cardPadding = isSmallScreen ? 14.0 : 18.0;
-    final sectionTitleSize = isSmallScreen ? 15.0 : 17.0;
-    final labelSize = isSmallScreen ? 11.0 : 13.0;
+    final cardPadding = isSmallScreen ? 14.0 : 32.0; // Noch größer für höhere Cards
+    final sectionTitleSize = isSmallScreen ? 15.0 : 18.0;
+    final labelSize = isSmallScreen ? 11.0 : 14.0;
     final buttonSize = isSmallScreen ? 14.0 : 16.0;
-    
+
     if (_loading) {
       return const Scaffold(
         backgroundColor: Brand.bg,
@@ -221,44 +223,65 @@ class _PlayersScreenState extends State<PlayersScreen> {
       appBar: AppBar(
         backgroundColor: Colors.transparent,
         elevation: 0,
-        toolbarHeight: isSmallScreen ? 56 : 64,
+        toolbarHeight: isSmallScreen ? 70 : 80,
         centerTitle: false,
         leading: Builder(
           builder: (context) => IconButton(
             icon: Icon(
-              Icons.menu_rounded, 
-              color: Brand.textDark, 
+              Icons.menu_rounded,
+              color: Brand.textDark,
               size: isSmallScreen ? 22 : 26,
             ),
             onPressed: () => Scaffold.of(context).openDrawer(),
           ),
         ),
         title: Row(
-          mainAxisAlignment: MainAxisAlignment.start,
-          crossAxisAlignment: CrossAxisAlignment.center,
           children: [
-            Image.asset(
-              'assets/images/logo.png',
-              height: isSmallScreen ? 60 : 80,
-              fit: BoxFit.contain,
-            ),
-            const SizedBox(width: 10),
-            Text(
-              'ScoreVision',
-              style: TextStyle(
-                fontSize: isSmallScreen ? 20 : 26,
-                fontWeight: FontWeight.w800,
-                color: Brand.textDark,
-                letterSpacing: -0.3,
+            Container(
+              padding: EdgeInsets.all(isSmallScreen ? 8 : 10),
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  colors: [Brand.primary, Brand.primaryLight],
+                ),
+                borderRadius: BorderRadius.circular(12),
               ),
+              child: Icon(
+                Icons.track_changes,
+                color: Colors.white,
+                size: isSmallScreen ? 20 : 24,
+              ),
+            ),
+            SizedBox(width: 12),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Neues Spiel',
+                  style: TextStyle(
+                    fontSize: isSmallScreen ? 22 : 26,
+                    fontWeight: FontWeight.w800,
+                    color: Brand.textDark,
+                    letterSpacing: -0.5,
+                  ),
+                ),
+                SizedBox(height: 2),
+                Text(
+                  'Konfiguriere dein Dart-Spiel',
+                  style: TextStyle(
+                    fontSize: isSmallScreen ? 12 : 14,
+                    color: Brand.textMedium,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              ],
             ),
           ],
         ),
         actions: [
           IconButton(
             icon: Icon(
-              Icons.help_outline_rounded, 
-              color: Brand.textMedium, 
+              Icons.help_outline_rounded,
+              color: Brand.textMedium,
               size: isSmallScreen ? 20 : 24,
             ),
             onPressed: () => _showHelpDialog(context),
@@ -276,35 +299,19 @@ class _PlayersScreenState extends State<PlayersScreen> {
           builder: (context, constraints) {
             final isWide = constraints.maxWidth >= 900;
             return SingleChildScrollView(
-              padding: EdgeInsets.all(isSmallScreen ? 12 : 16),
+              padding: EdgeInsets.only(
+                left: isSmallScreen ? 12 : 16,
+                right: isSmallScreen ? 12 : 16,
+                bottom: isSmallScreen ? 12 : 16,
+                top: 0, // Kein Top-Padding
+              ),
               child: Center(
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 1200),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      // Titel - kompakter
-                      Text(
-                        'Neues Spiel',
-                        style: TextStyle(
-                          fontSize: titleSize,
-                          fontWeight: FontWeight.w800,
-                          color: Brand.textDark,
-                          letterSpacing: -0.5,
-                        ),
-                      ),
-                      SizedBox(height: isSmallScreen ? 2 : 4),
-                      Text(
-                        'Konfiguriere dein Dart-Spiel',
-                        style: TextStyle(
-                          fontSize: subtitleSize,
-                          color: Brand.textMedium,
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
-                      SizedBox(height: isSmallScreen ? 14 : 20),
-
-                      // Content
+                      // Content starts directly without extra spacing
                       isWide
                           ? Row(
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -317,12 +324,12 @@ class _PlayersScreenState extends State<PlayersScreen> {
                           : Column(
                         children: [
                           _modeContent(cardPadding, sectionTitleSize, labelSize),
-                          SizedBox(height: isSmallScreen ? 14 : 20),
+                          SizedBox(height: isSmallScreen ? 14 : 22), // Mehr Abstand zwischen Cards
                           _playersContent(cardPadding, sectionTitleSize, labelSize),
                         ],
                       ),
 
-                      SizedBox(height: isSmallScreen ? 14 : 20),
+                      SizedBox(height: isSmallScreen ? 24 : 24), // Genau 24
 
                       // Success Banner
                       AnimatedOpacity(
@@ -347,8 +354,8 @@ class _PlayersScreenState extends State<PlayersScreen> {
                             mainAxisAlignment: MainAxisAlignment.center,
                             children: [
                               Icon(
-                                Icons.check_circle, 
-                                color: Colors.white, 
+                                Icons.check_circle,
+                                color: Colors.white,
                                 size: isSmallScreen ? 16 : 18,
                               ),
                               const SizedBox(width: 8),
@@ -397,7 +404,7 @@ class _PlayersScreenState extends State<PlayersScreen> {
                               borderRadius: BorderRadius.circular(14),
                               child: Padding(
                                 padding: EdgeInsets.symmetric(
-                                  vertical: isSmallScreen ? 12 : 14,
+                                  vertical: isSmallScreen ? 12 : 14, // Flacher
                                 ),
                                 child: Row(
                                   mainAxisAlignment: MainAxisAlignment.center,
@@ -474,8 +481,8 @@ class _PlayersScreenState extends State<PlayersScreen> {
                   borderRadius: BorderRadius.circular(10),
                 ),
                 child: Icon(
-                  Icons.home_rounded, 
-                  color: Brand.primary, 
+                  Icons.home_rounded,
+                  color: Brand.primary,
                   size: isSmallScreen ? 20 : 22,
                 ),
               ),
@@ -499,8 +506,8 @@ class _PlayersScreenState extends State<PlayersScreen> {
                   borderRadius: BorderRadius.circular(10),
                 ),
                 child: Icon(
-                  Icons.play_arrow_rounded, 
-                  color: Brand.secondary, 
+                  Icons.play_arrow_rounded,
+                  color: Brand.secondary,
                   size: isSmallScreen ? 20 : 22,
                 ),
               ),
@@ -523,8 +530,8 @@ class _PlayersScreenState extends State<PlayersScreen> {
                   borderRadius: BorderRadius.circular(10),
                 ),
                 child: Icon(
-                  Icons.insights_rounded, 
-                  color: Brand.accent, 
+                  Icons.insights_rounded,
+                  color: Brand.accent,
                   size: isSmallScreen ? 20 : 22,
                 ),
               ),
@@ -562,7 +569,7 @@ class _PlayersScreenState extends State<PlayersScreen> {
   Widget _modeContent(double padding, double titleSize, double labelSize) {
     final screenHeight = MediaQuery.of(context).size.height;
     final isSmallScreen = screenHeight < 550;
-    
+
     return Container(
       padding: EdgeInsets.all(padding),
       decoration: BoxDecoration(
@@ -585,13 +592,13 @@ class _PlayersScreenState extends State<PlayersScreen> {
                 padding: EdgeInsets.all(isSmallScreen ? 6 : 8),
                 decoration: BoxDecoration(
                   gradient: const LinearGradient(
-                    colors: [Brand.primary, Brand.primaryLight],
+                    colors: [Brand.buttonColor1, Brand.buttonColor2],
                   ),
                   borderRadius: BorderRadius.circular(10),
                 ),
                 child: Icon(
-                  Icons.settings_rounded, 
-                  color: Colors.white, 
+                  Icons.settings_rounded,
+                  color: Colors.white,
                   size: isSmallScreen ? 16 : 18,
                 ),
               ),
@@ -606,22 +613,22 @@ class _PlayersScreenState extends State<PlayersScreen> {
               ),
             ],
           ),
-          SizedBox(height: isSmallScreen ? 14 : 18),
+          SizedBox(height: isSmallScreen ? 14 : 24), // Mehr Abstand
 
           _buildSection('Punktzahl', _pointOptions.map((p) => '$p').toList(),
               _pointOptions.indexOf(_points), (i) => setState(() => _points = _pointOptions[i]), labelSize),
 
-          SizedBox(height: isSmallScreen ? 12 : 16),
+          SizedBox(height: isSmallScreen ? 12 : 20), // Mehr Abstand
 
           _buildSection('Checkout-Regel', _outOptions, _outOptions.indexOf(_outRule),
                   (i) => setState(() => _outRule = _outOptions[i]), labelSize),
 
-          Divider(height: isSmallScreen ? 20 : 24, color: Brand.textLight),
+          Divider(height: isSmallScreen ? 20 : 34, color: Brand.textLight), // Mehr Abstand
 
           _buildSection('Spielsätze (Best-of)', _setsOptions.map((s) => '$s').toList(),
               _setsOptions.indexOf(_bestOfSets), (i) => setState(() => _bestOfSets = _setsOptions[i]), labelSize),
 
-          SizedBox(height: isSmallScreen ? 12 : 16),
+          SizedBox(height: isSmallScreen ? 12 : 20), // Mehr Abstand
 
           _buildSection('Legs pro Satz (Best-of)', _legsPerSetOptions.map((l) => '$l').toList(),
               _legsPerSetOptions.indexOf(_bestOfLegsPerSet),
@@ -634,7 +641,7 @@ class _PlayersScreenState extends State<PlayersScreen> {
   Widget _buildSection(String title, List<String> options, int selectedIndex, Function(int) onSelect, double labelSize) {
     final screenHeight = MediaQuery.of(context).size.height;
     final isSmallScreen = screenHeight < 550;
-    
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -646,10 +653,10 @@ class _PlayersScreenState extends State<PlayersScreen> {
             fontWeight: FontWeight.w600,
           ),
         ),
-        SizedBox(height: isSmallScreen ? 6 : 8),
+        SizedBox(height: isSmallScreen ? 6 : 12), // Mehr Abstand
         Wrap(
-          spacing: 6,
-          runSpacing: 6,
+          spacing: isSmallScreen ? 6 : 10, // Mehr Abstand zwischen Buttons
+          runSpacing: isSmallScreen ? 6 : 10,
           children: options.asMap().entries.map((entry) {
             final i = entry.key;
             final label = entry.value;
@@ -659,13 +666,13 @@ class _PlayersScreenState extends State<PlayersScreen> {
               borderRadius: BorderRadius.circular(10),
               child: Container(
                 padding: EdgeInsets.symmetric(
-                  horizontal: isSmallScreen ? 12 : 14, 
+                  horizontal: isSmallScreen ? 12 : 14,
                   vertical: isSmallScreen ? 6 : 8,
                 ),
                 decoration: BoxDecoration(
                   gradient: selected
-                      ? const LinearGradient(
-                    colors: [Brand.primary, Brand.primaryLight],
+                      ? LinearGradient(
+                    colors: [Brand.buttonColor1, Brand.buttonColor2], // <- Hier werden die Button-Farben verwendet
                   )
                       : null,
                   color: selected ? null : Brand.bg,
@@ -726,8 +733,8 @@ class _PlayersScreenState extends State<PlayersScreen> {
                       borderRadius: BorderRadius.circular(10),
                     ),
                     child: Icon(
-                      Icons.people_rounded, 
-                      color: Colors.white, 
+                      Icons.people_rounded,
+                      color: Colors.white,
                       size: isSmallScreen ? 16 : 18,
                     ),
                   ),
@@ -745,8 +752,8 @@ class _PlayersScreenState extends State<PlayersScreen> {
               TextButton.icon(
                 onPressed: canAdd ? _addPlayer : null,
                 icon: Icon(
-                  Icons.add, 
-                  size: isSmallScreen ? 14 : 16, 
+                  Icons.add,
+                  size: isSmallScreen ? 14 : 16,
                   color: canAdd ? Brand.primary : Brand.textLight,
                 ),
                 label: Text(
@@ -760,12 +767,12 @@ class _PlayersScreenState extends State<PlayersScreen> {
               ),
             ],
           ),
-          SizedBox(height: isSmallScreen ? 10 : 14),
+          SizedBox(height: isSmallScreen ? 10 : 18), // Mehr Abstand
           ListView.separated(
             shrinkWrap: true,
             physics: const NeverScrollableScrollPhysics(),
             itemCount: _ctrls.length,
-            separatorBuilder: (_, __) => SizedBox(height: isSmallScreen ? 8 : 10),
+            separatorBuilder: (_, __) => SizedBox(height: isSmallScreen ? 8 : 16), // Mehr Abstand
             itemBuilder: (_, i) => Row(
               children: [
                 Expanded(
@@ -773,7 +780,7 @@ class _PlayersScreenState extends State<PlayersScreen> {
                     controller: _ctrls[i],
                     onChanged: (_) => setState(() {}),
                     style: TextStyle(
-                      color: Brand.textDark, 
+                      color: Brand.textDark,
                       fontSize: isSmallScreen ? 13 : 14,
                     ),
                     cursorColor: Brand.primary,
@@ -790,7 +797,7 @@ class _PlayersScreenState extends State<PlayersScreen> {
                       filled: true,
                       fillColor: Brand.bg,
                       contentPadding: EdgeInsets.symmetric(
-                        horizontal: isSmallScreen ? 12 : 14, 
+                        horizontal: isSmallScreen ? 12 : 14,
                         vertical: isSmallScreen ? 10 : 12,
                       ),
                       border: OutlineInputBorder(
@@ -845,7 +852,7 @@ class _PlayersScreenState extends State<PlayersScreen> {
   void _showHelpDialog(BuildContext context) {
     final screenHeight = MediaQuery.of(context).size.height;
     final isSmallScreen = screenHeight < 550;
-    
+
     showDialog(
       context: context,
       builder: (context) => Dialog(
@@ -853,7 +860,7 @@ class _PlayersScreenState extends State<PlayersScreen> {
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         child: Container(
           constraints: BoxConstraints(
-            maxWidth: 600, 
+            maxWidth: 600,
             maxHeight: isSmallScreen ? 500 : 700,
           ),
           child: Column(
@@ -874,8 +881,8 @@ class _PlayersScreenState extends State<PlayersScreen> {
                 child: Row(
                   children: [
                     Icon(
-                      Icons.help_rounded, 
-                      color: Colors.white, 
+                      Icons.help_rounded,
+                      color: Colors.white,
                       size: isSmallScreen ? 24 : 28,
                     ),
                     const SizedBox(width: 12),
@@ -890,7 +897,7 @@ class _PlayersScreenState extends State<PlayersScreen> {
                     const Spacer(),
                     IconButton(
                       icon: Icon(
-                        Icons.close_rounded, 
+                        Icons.close_rounded,
                         color: Colors.white,
                         size: isSmallScreen ? 20 : 24,
                       ),
@@ -961,8 +968,8 @@ class _PlayersScreenState extends State<PlayersScreen> {
                         child: Row(
                           children: [
                             Icon(
-                              Icons.tips_and_updates_rounded, 
-                              color: Brand.accent, 
+                              Icons.tips_and_updates_rounded,
+                              color: Brand.accent,
                               size: isSmallScreen ? 20 : 24,
                             ),
                             const SizedBox(width: 12),
@@ -1055,7 +1062,7 @@ class _PlayersScreenState extends State<PlayersScreen> {
           if (isDefault)
             Container(
               padding: EdgeInsets.symmetric(
-                horizontal: isSmallScreen ? 6 : 8, 
+                horizontal: isSmallScreen ? 6 : 8,
                 vertical: 4,
               ),
               decoration: BoxDecoration(

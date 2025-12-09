@@ -508,6 +508,12 @@ class FakePiClient implements PiClientBase {
 
   @override
   Future<void> sendNextPlayer() async {
+    // Prüfe ob 3 Würfe gemacht wurden
+    if (_throwsInTurn < 3) {
+      print('[FakePiClient] ⚠️  Taste M ignoriert - erst ${_throwsInTurn}/3 Würfe gemacht');
+      return;
+    }
+
     print('[FakePiClient] 🔘 Taste M gedrückt - Spielerwechsel');
 
     // Stoppe Auto-Throw
