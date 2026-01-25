@@ -1,11 +1,14 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart' show kIsWeb, defaultTargetPlatform, TargetPlatform;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../api/score_api.dart' show ScoreApi, todayISO;
-import 'models.dart'; // << GameSettings und PlayerModel
+import '../main.dart';  // fuer globalWsClient
+import '../widgets/app_menu.dart';  // NEU
+import 'models.dart';
 
 /// ---------------------------
-/// Modernes helles Design
+/// Brand Design
 /// ---------------------------
 class Brand {
   static const bg = Color(0xFFF5F7FA);
@@ -17,33 +20,36 @@ class Brand {
   static const textDark = Color(0xFF1F2937);
   static const textMedium = Color(0xFF6B7280);
   static const textLight = Color(0xFF9CA3AF);
-  static const buttonColor1 = Color(0xFFDAAA47);      // Erste Farbe für Gradient
-  static const buttonColor2 = Color(0xFFD39521);      // Zweite Farbe für Gradient
+  static const buttonColor1 = Color(0xFFDAAA47);
+  static const buttonColor2 = Color(0xFFD39521);
+}
 
-  // Alte Konstanten für Rückwärtskompatibilität
-  static const appBar = Color(0xFFCED5E4);
-  static const fill = Color(0xFFE0E6ED);
-  static const border = Colors.black;
+/// ---------------------------
+/// Avatar Data
+/// ---------------------------
+class PlayerAvatar {
+  final IconData icon;
+  final Color color;
+  const PlayerAvatar(this.icon, this.color);
+}
 
-  static const panelPad = EdgeInsets.all(16);
-  static const panelRadius = BorderRadius.all(Radius.circular(16));
-  static final panelDecoration = BoxDecoration(
-    color: Colors.white70.withOpacity(0.10),
-    borderRadius: panelRadius,
-  );
-
-  static PreferredSizeWidget appBarWithLogo() => AppBar(
-    toolbarHeight: 100,
-    backgroundColor: appBar,
-    title: Padding(
-      padding: const EdgeInsets.only(top: 8.0, bottom: 8.0),
-      child: Image.asset(
-        'assets/images/logo.png',
-        height: 100,
-        fit: BoxFit.contain,
-      ),
-    ),
-  );
+class AvatarData {
+  static const List<PlayerAvatar> avatars = [
+    // Gesichter
+    PlayerAvatar(Icons.face, Color(0xFF6366F1)),
+    PlayerAvatar(Icons.face_2, Color(0xFF10B981)),
+    PlayerAvatar(Icons.face_3, Color(0xFFF59E0B)),
+    PlayerAvatar(Icons.face_4, Color(0xFFEF4444)),
+    PlayerAvatar(Icons.face_5, Color(0xFF8B5CF6)),
+    PlayerAvatar(Icons.face_6, Color(0xFFEC4899)),
+    // Icons
+    PlayerAvatar(Icons.favorite, Color(0xFFE11D48)),
+    PlayerAvatar(Icons.star, Color(0xFFF97316)),
+    PlayerAvatar(Icons.bolt, Color(0xFF14B8A6)),
+    PlayerAvatar(Icons.local_fire_department, Color(0xFF3B82F6)),
+    PlayerAvatar(Icons.pets, Color(0xFF84CC16)),
+    PlayerAvatar(Icons.sports_esports, Color(0xFFA855F7)),
+  ];
 }
 
 /// ---------------------------
@@ -61,8 +67,8 @@ class _PlayersScreenState extends State<PlayersScreen> {
   final List<int> _pointOptions = const [301, 501, 701, 1001];
   int _points = 501;
 
-  final List<String> _outOptions = const ['Single Out', 'Double Out', 'Master Out'];
-  String _outRule = 'Double Out';
+  final List<String> _outOptions = const ['Single', 'Double', 'Master'];
+  String _outRule = 'Double';
 
   final List<int> _setsOptions = const [1, 3, 5];
   int _bestOfSets = 1;
@@ -71,8 +77,8 @@ class _PlayersScreenState extends State<PlayersScreen> {
   int _bestOfLegsPerSet = 3;
 
   final List<TextEditingController> _ctrls = [];
+  final List<int> _avatarIndices = [];
   bool _loading = true;
-  bool _showSavedBanner = false;
 
   final _api = ScoreApi();
 
@@ -85,9 +91,16 @@ class _PlayersScreenState extends State<PlayersScreen> {
   Future<void> _load() async {
     final prefs = await SharedPreferences.getInstance();
     final saved = prefs.getStringList('players') ?? <String>[];
+    final savedAvatars = prefs.getStringList('playerAvatars') ?? <String>[];
     final initial = (saved.isEmpty ? [''] : saved.take(_maxPlayers)).toList();
-    for (final n in initial) {
-      _ctrls.add(TextEditingController(text: n));
+
+    for (int i = 0; i < initial.length; i++) {
+      _ctrls.add(TextEditingController(text: initial[i]));
+      if (i < savedAvatars.length) {
+        _avatarIndices.add(int.tryParse(savedAvatars[i]) ?? i % 12);
+      } else {
+        _avatarIndices.add(i % 12);
+      }
     }
     setState(() => _loading = false);
   }
@@ -100,34 +113,50 @@ class _PlayersScreenState extends State<PlayersScreen> {
     super.dispose();
   }
 
-  void _setCount(int n) {
-    final int target = n.clamp(1, _maxPlayers);
-    setState(() {
-      while (_ctrls.length > target) {
-        _ctrls.removeLast().dispose();
-      }
-      while (_ctrls.length < target) {
-        _ctrls.add(TextEditingController(text: ''));
-      }
-    });
-  }
-
   void _addPlayer() {
-    if (_ctrls.length < _maxPlayers) _setCount(_ctrls.length + 1);
+    if (_ctrls.length < _maxPlayers) {
+      setState(() {
+        _ctrls.add(TextEditingController(text: ''));
+        _avatarIndices.add(_ctrls.length % 12);
+      });
+    }
   }
 
-  List<String> _normalizedNames() =>
-      _ctrls.map((c) => c.text.trim().toLowerCase()).toList();
+  void _removePlayer(int index) {
+    if (_ctrls.length > 1) {
+      setState(() {
+        _ctrls.removeAt(index).dispose();
+        _avatarIndices.removeAt(index);
+      });
+    }
+  }
+
+  void _selectAvatar(int playerIndex) {
+    showDialog(
+      context: context,
+      builder: (ctx) => _AvatarPickerDialog(
+        currentIndex: _avatarIndices[playerIndex],
+        onSelect: (avatarIndex) {
+          setState(() => _avatarIndices[playerIndex] = avatarIndex);
+          Navigator.pop(ctx);
+        },
+      ),
+    );
+  }
 
   bool get _hasDuplicates {
-    final names = _normalizedNames().where((e) => e.isNotEmpty).toList();
+    final names = _ctrls.map((c) => c.text.trim().toLowerCase()).where((e) => e.isNotEmpty).toList();
     return names.length != names.toSet().length;
   }
 
-  bool get _allFilled =>
-      _ctrls.isNotEmpty && _ctrls.every((c) => c.text.trim().isNotEmpty);
-
+  bool get _allFilled => _ctrls.isNotEmpty && _ctrls.every((c) => c.text.trim().isNotEmpty);
   bool get _canStart => _allFilled && !_hasDuplicates;
+
+  bool _isDuplicateIndex(int i) {
+    final n = _ctrls[i].text.trim().toLowerCase();
+    if (n.isEmpty) return false;
+    return _ctrls.where((c) => c.text.trim().toLowerCase() == n).length > 1;
+  }
 
   Future<void> _start() async {
     if (!_allFilled) {
@@ -135,7 +164,6 @@ class _PlayersScreenState extends State<PlayersScreen> {
         content: Text('Bitte alle Spielernamen eingeben', textAlign: TextAlign.center),
         behavior: SnackBarBehavior.floating,
         backgroundColor: Colors.redAccent,
-        duration: Duration(seconds: 2),
       ));
       return;
     }
@@ -144,39 +172,27 @@ class _PlayersScreenState extends State<PlayersScreen> {
         content: Text('Namen dürfen nicht doppelt sein', textAlign: TextAlign.center),
         behavior: SnackBarBehavior.floating,
         backgroundColor: Colors.redAccent,
-        duration: Duration(seconds: 2),
       ));
       return;
     }
 
     final names = _ctrls.map((c) => c.text.trim()).toList();
-
     final prefs = await SharedPreferences.getInstance();
     await prefs.setStringList('players', names);
+    await prefs.setStringList('playerAvatars', _avatarIndices.map((i) => i.toString()).toList());
 
-    if (mounted) setState(() => _showSavedBanner = true);
-    await Future.delayed(const Duration(milliseconds: 300));
-    if (mounted) setState(() => _showSavedBanner = false);
-
-    final failures = <String>[];
-    for (final n in names) {
+    for (int i = 0; i < names.length; i++) {
       try {
-        await _api.savePlayer(name: n, average: 0.0, date: todayISO());
-      } catch (_) {
-        failures.add(n);
-      }
+        await _api.savePlayer(
+          name: names[i],
+          average: 0.0,
+          date: todayISO(),
+          avatarIndex: _avatarIndices[i],
+        );
+      } catch (_) {}
     }
 
     if (!mounted) return;
-
-    if (failures.isNotEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text('Nicht gespeichert: ${failures.join(', ')}'),
-        behavior: SnackBarBehavior.floating,
-        backgroundColor: Colors.orange,
-        duration: const Duration(seconds: 3),
-      ));
-    }
 
     final settings = GameSettings(
       points: _points,
@@ -185,403 +201,233 @@ class _PlayersScreenState extends State<PlayersScreen> {
       legsPerSet: _bestOfLegsPerSet,
     );
 
-    final players = names.take(_maxPlayers).toList().asMap().entries.map((e) {
-      return PlayerModel(id: '${e.key + 1}', name: e.value);
+    final players = names.asMap().entries.map((e) {
+      return PlayerModel(
+        id: '${e.key + 1}',
+        name: e.value,
+        avatarIndex: _avatarIndices[e.key],
+      );
     }).toList();
 
-    Navigator.of(context).pushNamed(
-      '/game',
-      arguments: {
-        'settings': settings,
-        'players': players,
-      },
+    // ========== SYNC FÜR ALLE CLIENTS ==========
+    // 1. Roster-Daten für WebSocket vorbereiten
+    final rosterData = players.map((p) => {
+      'id': p.id,
+      'name': p.name,
+      'avatar_index': p.avatarIndex,
+    }).toList();
+
+    // 2. Roster an Server senden (damit der Server die Daten hat)
+    await globalWsClient?.sendRoster(
+      rosterData,
+      startingScore: settings.points,
+      checkout: settings.checkout,
+      bestOfSets: settings.bestOfSets,
+      legsPerSet: settings.legsPerSet,
     );
+
+    // 3. Navigate mit args senden (damit andere Clients die Daten bekommen)
+    globalWsClient?.sendNavigate('/game', {
+      'settings': {
+        'startingScore': settings.points,
+        'checkout': settings.checkout,
+        'bestOfSets': settings.bestOfSets,
+        'legsPerSet': settings.legsPerSet,
+      },
+      'players': rosterData,
+    });
+
+    // 4. Lokal navigieren
+    if (!mounted) return;
+    Navigator.of(context).pushNamed('/game', arguments: {'settings': settings, 'players': players});
   }
 
   @override
   Widget build(BuildContext context) {
-    // Responsive Variablen
-    final screenHeight = MediaQuery.of(context).size.height;
-    final isSmallScreen = screenHeight < 550;
+    final mq = MediaQuery.of(context);
+    final h = mq.size.height - mq.padding.top - mq.padding.bottom;
+    final w = mq.size.width - mq.padding.left - mq.padding.right;
 
-    final titleSize = isSmallScreen ? 22.0 : 26.0;
-    final subtitleSize = isSmallScreen ? 12.0 : 14.0;
-    final cardPadding = isSmallScreen ? 14.0 : 32.0; // Noch größer für höhere Cards
-    final sectionTitleSize = isSmallScreen ? 15.0 : 18.0;
-    final labelSize = isSmallScreen ? 11.0 : 14.0;
-    final buttonSize = isSmallScreen ? 14.0 : 16.0;
+    // Handy im Querformat erkennen (Touch + Querformat + kleine Höhe)
+    final isLandscape = w > h;
+    final isTouchDevice = kIsWeb &&
+        (defaultTargetPlatform == TargetPlatform.iOS ||
+            defaultTargetPlatform == TargetPlatform.android);
+    final isPhoneLandscape = isTouchDevice && isLandscape && h < 500;
 
-    if (_loading) {
-      return const Scaffold(
+    if (h < 250 || isPhoneLandscape) {
+      return Scaffold(
         backgroundColor: Brand.bg,
-        body: Center(child: CircularProgressIndicator()),
+        body: SafeArea(
+          child: Center(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.screen_rotation_rounded, size: 48, color: Brand.primary),
+                const SizedBox(height: 16),
+                Text('Bitte drehen', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: Brand.textDark)),
+                const SizedBox(height: 8),
+                Text('Für eine bessere Ansicht', style: TextStyle(fontSize: 14, color: Brand.textMedium)),
+              ],
+            ),
+          ),
+        ),
       );
     }
 
+    if (_loading) {
+      return const Scaffold(backgroundColor: Brand.bg, body: Center(child: CircularProgressIndicator()));
+    }
+
+    // ============ EXTREME SCALES ============
+    final hs = (h / 700).clamp(0.3, 2.0);
+    final ws = (w / 450).clamp(0.3, 1.8);
+    final s = (hs * 0.7 + ws * 0.3).clamp(0.3, 2.0);
+
+    // ============ DEVICE CATEGORIES ============
+    final isPhone = w < 600;
+    final isTablet = w >= 600 && w < 1000;
+    final isDesktop = w >= 1000;
+    final isLandscapePhone = w >= 600 && w < 900 && h < 500;
+
+    final pad = (18 * s).clamp(4.0, 42.0);
+    final gap = (16 * s).clamp(3.0, 40.0);
+    final iconSize = (24 * s).clamp(10.0, 50.0);
+    final iconPad = (10 * s).clamp(3.0, 22.0);
+    final titleSize = (22 * s).clamp(9.0, 46.0);
+    final labelSize = (15 * s).clamp(7.0, 30.0);
+
+    // Buttons: Handy größer, Desktop mehr Platz
+    final optionFont = (isPhone || isLandscapePhone) ? (16 * s).clamp(10.0, 28.0) : (15 * s).clamp(7.0, 30.0);
+    final optionH = (isPhone || isLandscapePhone) ? (18 * ws).clamp(10.0, 34.0) : (18 * ws).clamp(6.0, 38.0);
+    final optionV = (isPhone || isLandscapePhone) ? (14 * hs).clamp(8.0, 22.0) : (12 * hs).clamp(5.0, 24.0);
+    final optionGap = (isPhone || isLandscapePhone) ? (10 * s).clamp(6.0, 20.0) : (12 * s).clamp(6.0, 24.0);
+
+    final inputFont = (16 * s).clamp(8.0, 32.0);
+    final inputH = (16 * ws).clamp(4.0, 38.0);
+    final inputV = (14 * hs).clamp(3.0, 30.0);
+    final inputGap = (14 * hs).clamp(3.0, 30.0);
+    final btnPad = (16 * s).clamp(4.0, 34.0);
+    final btnFont = (18 * s).clamp(8.0, 38.0);
+    final btnIcon = (26 * s).clamp(10.0, 50.0);
+    final radius = (18 * s).clamp(4.0, 38.0);
+    final avatarSize = (44 * s).clamp(18.0, 80.0);
+
+    // Wide = nebeneinander bei Desktop/Laptop ODER Touch-Gerät im Querformat
+    final isWide = isTouchDevice
+        ? (isLandscape && h >= 400)    // Touch: nur Querformat nebeneinander
+        : (w >= 900 && h >= 500);      // Desktop: normale Größen-Check
+
     return Scaffold(
       backgroundColor: Brand.bg,
-      appBar: AppBar(
-        backgroundColor: Colors.transparent,
-        elevation: 0,
-        toolbarHeight: isSmallScreen ? 70 : 80,
-        centerTitle: false,
-        leading: Builder(
-          builder: (context) => IconButton(
-            icon: Icon(
-              Icons.menu_rounded,
-              color: Brand.textDark,
-              size: isSmallScreen ? 22 : 26,
-            ),
-            onPressed: () => Scaffold.of(context).openDrawer(),
-          ),
-        ),
-        title: Row(
-          children: [
-            Container(
-              padding: EdgeInsets.all(isSmallScreen ? 8 : 10),
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  colors: [Brand.primary, Brand.primaryLight],
-                ),
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Icon(
-                Icons.track_changes,
-                color: Colors.white,
-                size: isSmallScreen ? 20 : 24,
-              ),
-            ),
-            SizedBox(width: 12),
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Neues Spiel',
-                  style: TextStyle(
-                    fontSize: isSmallScreen ? 22 : 26,
-                    fontWeight: FontWeight.w800,
-                    color: Brand.textDark,
-                    letterSpacing: -0.5,
-                  ),
-                ),
-                SizedBox(height: 2),
-                Text(
-                  'Konfiguriere dein Dart-Spiel',
-                  style: TextStyle(
-                    fontSize: isSmallScreen ? 12 : 14,
-                    color: Brand.textMedium,
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
-              ],
-            ),
-          ],
-        ),
-        actions: [
-          IconButton(
-            icon: Icon(
-              Icons.help_outline_rounded,
-              color: Brand.textMedium,
-              size: isSmallScreen ? 20 : 24,
-            ),
-            onPressed: () => _showHelpDialog(context),
-            tooltip: 'Hilfe',
-          ),
-          const SizedBox(width: 8),
-        ],
-      ),
-      drawer: _buildNavigationDrawer(context, isSmallScreen),
-      body: ScrollConfiguration(
-        behavior: ScrollConfiguration.of(context).copyWith(
-          scrollbars: false,
-        ),
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            final isWide = constraints.maxWidth >= 900;
-            return SingleChildScrollView(
-              padding: EdgeInsets.only(
-                left: isSmallScreen ? 12 : 16,
-                right: isSmallScreen ? 12 : 16,
-                bottom: isSmallScreen ? 12 : 16,
-                top: 0, // Kein Top-Padding
-              ),
-              child: Center(
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 1200),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      // Content starts directly without extra spacing
-                      isWide
-                          ? Row(
+      resizeToAvoidBottomInset: false,
+      body: SafeArea(
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(pad, pad * 0.5, pad, pad),
+          child: Column(
+            children: [
+              // ===== CUSTOM HEADER =====
+              Padding(
+                padding: EdgeInsets.only(bottom: pad * 0.5),
+                child: Row(
+                  children: [
+                    Container(
+                      padding: EdgeInsets.all(iconPad),
+                      decoration: BoxDecoration(
+                        gradient: const LinearGradient(colors: [Brand.primary, Brand.primaryLight]),
+                        borderRadius: BorderRadius.circular(iconPad + 4),
+                      ),
+                      child: Icon(Icons.settings, color: Colors.white, size: iconSize),
+                    ),
+                    SizedBox(width: gap * 0.8),
+                    Expanded(
+                      child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
                         children: [
-                          Expanded(child: _modeContent(cardPadding, sectionTitleSize, labelSize)),
-                          const SizedBox(width: 20),
-                          Expanded(child: _playersContent(cardPadding, sectionTitleSize, labelSize)),
-                        ],
-                      )
-                          : Column(
-                        children: [
-                          _modeContent(cardPadding, sectionTitleSize, labelSize),
-                          SizedBox(height: isSmallScreen ? 14 : 22), // Mehr Abstand zwischen Cards
-                          _playersContent(cardPadding, sectionTitleSize, labelSize),
+                          Text('Neues Spiel', style: TextStyle(fontSize: titleSize, fontWeight: FontWeight.w800, color: Brand.textDark)),
+                          Text('Konfiguriere dein Dart-Spiel', style: TextStyle(fontSize: labelSize * 0.85, color: Brand.textMedium)),
                         ],
                       ),
-
-                      SizedBox(height: isSmallScreen ? 24 : 24), // Genau 24
-
-                      // Success Banner
-                      AnimatedOpacity(
-                        opacity: _showSavedBanner ? 1 : 0,
-                        duration: const Duration(milliseconds: 200),
-                        child: _showSavedBanner
-                            ? Container(
-                          padding: EdgeInsets.all(isSmallScreen ? 10 : 12),
-                          margin: EdgeInsets.only(bottom: isSmallScreen ? 10 : 14),
-                          decoration: BoxDecoration(
-                            color: Brand.secondary,
-                            borderRadius: BorderRadius.circular(14),
-                            boxShadow: [
-                              BoxShadow(
-                                color: Brand.secondary.withOpacity(0.3),
-                                blurRadius: 12,
-                                offset: const Offset(0, 4),
-                              ),
-                            ],
-                          ),
-                          child: Row(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Icon(
-                                Icons.check_circle,
-                                color: Colors.white,
-                                size: isSmallScreen ? 16 : 18,
-                              ),
-                              const SizedBox(width: 8),
-                              Text(
-                                'Einstellungen gespeichert!',
-                                style: TextStyle(
-                                  color: Colors.white,
-                                  fontWeight: FontWeight.w600,
-                                  fontSize: isSmallScreen ? 12 : 14,
-                                ),
-                              ),
-                            ],
-                          ),
-                        )
-                            : const SizedBox.shrink(),
+                    ),
+                    // ===== MENÜ BUTTON - JETZT MIT AppMenu =====
+                    GestureDetector(
+                      onTap: () => AppMenu.show(context, currentRoute: '/players'),
+                      child: Container(
+                        padding: EdgeInsets.all(iconPad * 0.8),
+                        decoration: BoxDecoration(
+                          color: Brand.cardBg,
+                          borderRadius: BorderRadius.circular(iconPad + 2),
+                          boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.08), blurRadius: 8, offset: const Offset(0, 2))],
+                        ),
+                        child: Icon(Icons.menu_rounded, color: Brand.textDark, size: iconSize),
                       ),
-
-                      // Start Button - volle Breite
-                      Container(
-                        constraints: const BoxConstraints(maxWidth: 600),
-                        child: Container(
-                          decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(14),
-                            gradient: _canStart
-                                ? const LinearGradient(
-                              begin: Alignment.topLeft,
-                              end: Alignment.bottomRight,
-                              colors: [Brand.primary, Brand.primaryLight],
-                            )
-                                : null,
-                            color: _canStart ? null : Colors.grey.shade300,
-                            boxShadow: _canStart
-                                ? [
-                              BoxShadow(
-                                color: Brand.primary.withOpacity(0.35),
-                                blurRadius: 20,
-                                offset: const Offset(0, 8),
-                              ),
-                            ]
-                                : null,
-                          ),
-                          child: Material(
-                            color: Colors.transparent,
-                            child: InkWell(
-                              onTap: _canStart ? _start : null,
-                              borderRadius: BorderRadius.circular(14),
-                              child: Padding(
-                                padding: EdgeInsets.symmetric(
-                                  vertical: isSmallScreen ? 12 : 14, // Flacher
-                                ),
-                                child: Row(
-                                  mainAxisAlignment: MainAxisAlignment.center,
-                                  children: [
-                                    Icon(
-                                      Icons.play_arrow_rounded,
-                                      size: isSmallScreen ? 20 : 22,
-                                      color: _canStart ? Colors.white : Colors.grey.shade500,
-                                    ),
-                                    const SizedBox(width: 10),
-                                    Text(
-                                      'Spiel starten',
-                                      style: TextStyle(
-                                        color: _canStart ? Colors.white : Colors.grey.shade500,
-                                        fontSize: buttonSize,
-                                        fontWeight: FontWeight.w700,
-                                        letterSpacing: 0.3,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ),
+                    ),
+                  ],
+                ),
+              ),
+              Expanded(
+                child: isWide
+                    ? Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Expanded(child: _buildModeCard(pad, radius, iconSize, iconPad, titleSize, labelSize, optionFont, optionH, optionV, optionGap, gap)),
+                    SizedBox(width: gap),
+                    Expanded(child: _buildPlayersCard(pad, radius, iconSize, iconPad, titleSize, labelSize, inputFont, inputH, inputV, inputGap, avatarSize)),
+                  ],
+                )
+                    : _MobileCardPager(
+                  modeCard: _buildModeCard(pad, radius, iconSize, iconPad, titleSize, labelSize, optionFont, optionH, optionV, optionGap, gap),
+                  playersCard: _buildPlayersCard(pad, radius, iconSize, iconPad, titleSize, labelSize, inputFont, inputH, inputV, inputGap, avatarSize),
+                  dotSize: (8 * s).clamp(6.0, 12.0),
+                  dotGap: gap * 0.5,
+                ),
+              ),
+              SizedBox(height: gap),
+              SizedBox(
+                width: double.infinity,
+                child: Container(
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(radius),
+                    gradient: _canStart ? const LinearGradient(colors: [Brand.primary, Brand.primaryLight]) : null,
+                    color: _canStart ? null : Colors.grey.shade300,
+                    boxShadow: _canStart ? [BoxShadow(color: Brand.primary.withOpacity(0.3), blurRadius: 14, offset: const Offset(0, 5))] : null,
+                  ),
+                  child: Material(
+                    color: Colors.transparent,
+                    child: InkWell(
+                      onTap: _canStart ? _start : null,
+                      borderRadius: BorderRadius.circular(radius),
+                      child: Padding(
+                        padding: EdgeInsets.symmetric(vertical: btnPad),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Icon(Icons.play_arrow_rounded, size: btnIcon, color: _canStart ? Colors.white : Colors.grey.shade500),
+                            SizedBox(width: gap * 0.5),
+                            Text('Spiel starten', style: TextStyle(color: _canStart ? Colors.white : Colors.grey.shade500, fontSize: btnFont, fontWeight: FontWeight.w700)),
+                          ],
                         ),
                       ),
-                    ],
-                  ),
-                ),
-              ),
-            );
-          },
-        ),
-      ),
-    );
-  }
-
-  Widget _buildNavigationDrawer(BuildContext context, bool isSmallScreen) {
-    return Drawer(
-      backgroundColor: Brand.cardBg,
-      child: SafeArea(
-        child: Column(
-          children: [
-            // Header mit Logo
-            Container(
-              padding: EdgeInsets.all(isSmallScreen ? 16 : 24),
-              child: Column(
-                children: [
-                  Image.asset(
-                    'assets/images/logo.png',
-                    height: isSmallScreen ? 50 : 60,
-                    fit: BoxFit.contain,
-                  ),
-                  SizedBox(height: isSmallScreen ? 8 : 12),
-                  Text(
-                    'ScoreVision',
-                    style: TextStyle(
-                      fontSize: isSmallScreen ? 18 : 20,
-                      fontWeight: FontWeight.w800,
-                      color: Brand.textDark,
                     ),
                   ),
-                ],
-              ),
-            ),
-            const Divider(height: 1),
-
-            // Navigation Items
-            ListTile(
-              leading: Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: Brand.primary.withOpacity(0.1),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Icon(
-                  Icons.home_rounded,
-                  color: Brand.primary,
-                  size: isSmallScreen ? 20 : 22,
                 ),
               ),
-              title: Text(
-                'Start',
-                style: TextStyle(
-                  fontWeight: FontWeight.w600,
-                  fontSize: isSmallScreen ? 14 : 16,
-                ),
-              ),
-              onTap: () {
-                Navigator.pop(context);
-                Navigator.pushNamed(context, '/start');
-              },
-            ),
-            ListTile(
-              leading: Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: Brand.secondary.withOpacity(0.1),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Icon(
-                  Icons.play_arrow_rounded,
-                  color: Brand.secondary,
-                  size: isSmallScreen ? 20 : 22,
-                ),
-              ),
-              title: Text(
-                'Neues Spiel',
-                style: TextStyle(
-                  fontWeight: FontWeight.w600,
-                  fontSize: isSmallScreen ? 14 : 16,
-                ),
-              ),
-              onTap: () {
-                Navigator.pop(context);
-              },
-            ),
-            ListTile(
-              leading: Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: Brand.accent.withOpacity(0.1),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Icon(
-                  Icons.insights_rounded,
-                  color: Brand.accent,
-                  size: isSmallScreen ? 20 : 22,
-                ),
-              ),
-              title: Text(
-                'Statistiken',
-                style: TextStyle(
-                  fontWeight: FontWeight.w600,
-                  fontSize: isSmallScreen ? 14 : 16,
-                ),
-              ),
-              onTap: () {
-                Navigator.pop(context);
-                Navigator.pushNamed(context, '/stats');
-              },
-            ),
-            const Spacer(),
-
-            // Footer
-            Padding(
-              padding: EdgeInsets.all(isSmallScreen ? 16 : 20),
-              child: Text(
-                '© ScoreVision – v1.0',
-                style: TextStyle(
-                  color: Brand.textLight,
-                  fontSize: isSmallScreen ? 10 : 11,
-                ),
-              ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
   }
 
-  Widget _modeContent(double padding, double titleSize, double labelSize) {
-    final screenHeight = MediaQuery.of(context).size.height;
-    final isSmallScreen = screenHeight < 550;
-
+  // ============ MODE CARD ============
+  Widget _buildModeCard(double pad, double radius, double iconSize, double iconPad, double titleSize, double labelSize, double optionFont, double optionH, double optionV, double optionGap, double sectionGap) {
     return Container(
-      padding: EdgeInsets.all(padding),
+      padding: EdgeInsets.all(pad * 0.8),
       decoration: BoxDecoration(
         color: Brand.cardBg,
-        borderRadius: BorderRadius.circular(18),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.06),
-            blurRadius: 16,
-            offset: const Offset(0, 6),
-          ),
-        ],
+        borderRadius: BorderRadius.circular(radius),
+        boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.06), blurRadius: 14, offset: const Offset(0, 5))],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -589,107 +435,78 @@ class _PlayersScreenState extends State<PlayersScreen> {
           Row(
             children: [
               Container(
-                padding: EdgeInsets.all(isSmallScreen ? 6 : 8),
-                decoration: BoxDecoration(
-                  gradient: const LinearGradient(
-                    colors: [Brand.buttonColor1, Brand.buttonColor2],
-                  ),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Icon(
-                  Icons.settings_rounded,
-                  color: Colors.white,
-                  size: isSmallScreen ? 16 : 18,
-                ),
+                padding: EdgeInsets.all(iconPad),
+                decoration: BoxDecoration(gradient: const LinearGradient(colors: [Brand.buttonColor1, Brand.buttonColor2]), borderRadius: BorderRadius.circular(iconPad + 3)),
+                child: Icon(Icons.settings_rounded, color: Colors.white, size: iconSize),
               ),
-              const SizedBox(width: 10),
-              Text(
-                'Spielmodus',
-                style: TextStyle(
-                  color: Brand.textDark,
-                  fontSize: titleSize,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
+              SizedBox(width: iconPad + 2),
+              Text('Spielmodus', style: TextStyle(color: Brand.textDark, fontSize: titleSize, fontWeight: FontWeight.w700)),
             ],
           ),
-          SizedBox(height: isSmallScreen ? 14 : 24), // Mehr Abstand
-
-          _buildSection('Punktzahl', _pointOptions.map((p) => '$p').toList(),
-              _pointOptions.indexOf(_points), (i) => setState(() => _points = _pointOptions[i]), labelSize),
-
-          SizedBox(height: isSmallScreen ? 12 : 20), // Mehr Abstand
-
-          _buildSection('Checkout-Regel', _outOptions, _outOptions.indexOf(_outRule),
-                  (i) => setState(() => _outRule = _outOptions[i]), labelSize),
-
-          Divider(height: isSmallScreen ? 20 : 34, color: Brand.textLight), // Mehr Abstand
-
-          _buildSection('Spielsätze (Best-of)', _setsOptions.map((s) => '$s').toList(),
-              _setsOptions.indexOf(_bestOfSets), (i) => setState(() => _bestOfSets = _setsOptions[i]), labelSize),
-
-          SizedBox(height: isSmallScreen ? 12 : 20), // Mehr Abstand
-
-          _buildSection('Legs pro Satz (Best-of)', _legsPerSetOptions.map((l) => '$l').toList(),
-              _legsPerSetOptions.indexOf(_bestOfLegsPerSet),
-                  (i) => setState(() => _bestOfLegsPerSet = _legsPerSetOptions[i]), labelSize),
+          SizedBox(height: sectionGap * 0.4),
+          Expanded(
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final hasEnoughSpace = constraints.maxHeight > 280;
+                if (hasEnoughSpace) {
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                    children: [
+                      _buildOptionSection('Punktzahl', _pointOptions.map((p) => '$p').toList(), _pointOptions.indexOf(_points), (i) => setState(() => _points = _pointOptions[i]), labelSize, optionFont, optionH, optionV, optionGap),
+                      _buildOptionSection('Checkout-Regel', _outOptions, _outOptions.indexOf(_outRule), (i) => setState(() => _outRule = _outOptions[i]), labelSize, optionFont, optionH, optionV, optionGap),
+                      _buildOptionSection('Spielsätze (Best-of)', _setsOptions.map((s) => '$s').toList(), _setsOptions.indexOf(_bestOfSets), (i) => setState(() => _bestOfSets = _setsOptions[i]), labelSize, optionFont, optionH, optionV, optionGap),
+                      _buildOptionSection('Legs pro Satz (Best-of)', _legsPerSetOptions.map((l) => '$l').toList(), _legsPerSetOptions.indexOf(_bestOfLegsPerSet), (i) => setState(() => _bestOfLegsPerSet = _legsPerSetOptions[i]), labelSize, optionFont, optionH, optionV, optionGap),
+                    ],
+                  );
+                } else {
+                  return SingleChildScrollView(
+                    physics: const BouncingScrollPhysics(),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        _buildOptionSection('Punktzahl', _pointOptions.map((p) => '$p').toList(), _pointOptions.indexOf(_points), (i) => setState(() => _points = _pointOptions[i]), labelSize, optionFont, optionH, optionV, optionGap),
+                        SizedBox(height: sectionGap * 0.5),
+                        _buildOptionSection('Checkout-Regel', _outOptions, _outOptions.indexOf(_outRule), (i) => setState(() => _outRule = _outOptions[i]), labelSize, optionFont, optionH, optionV, optionGap),
+                        SizedBox(height: sectionGap * 0.5),
+                        _buildOptionSection('Spielsätze (Best-of)', _setsOptions.map((s) => '$s').toList(), _setsOptions.indexOf(_bestOfSets), (i) => setState(() => _bestOfSets = _setsOptions[i]), labelSize, optionFont, optionH, optionV, optionGap),
+                        SizedBox(height: sectionGap * 0.5),
+                        _buildOptionSection('Legs pro Satz (Best-of)', _legsPerSetOptions.map((l) => '$l').toList(), _legsPerSetOptions.indexOf(_bestOfLegsPerSet), (i) => setState(() => _bestOfLegsPerSet = _legsPerSetOptions[i]), labelSize, optionFont, optionH, optionV, optionGap),
+                      ],
+                    ),
+                  );
+                }
+              },
+            ),
+          ),
         ],
       ),
     );
   }
 
-  Widget _buildSection(String title, List<String> options, int selectedIndex, Function(int) onSelect, double labelSize) {
-    final screenHeight = MediaQuery.of(context).size.height;
-    final isSmallScreen = screenHeight < 550;
-
+  Widget _buildOptionSection(String label, List<String> options, int selected, Function(int) onSelect, double labelSize, double optionFont, double hPad, double vPad, double gap) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
       children: [
-        Text(
-          title,
-          style: TextStyle(
-            color: Brand.textMedium,
-            fontSize: labelSize,
-            fontWeight: FontWeight.w600,
-          ),
-        ),
-        SizedBox(height: isSmallScreen ? 6 : 12), // Mehr Abstand
+        Text(label, style: TextStyle(color: Brand.textMedium, fontSize: labelSize, fontWeight: FontWeight.w600)),
+        SizedBox(height: gap * 0.4),
         Wrap(
-          spacing: isSmallScreen ? 6 : 10, // Mehr Abstand zwischen Buttons
-          runSpacing: isSmallScreen ? 6 : 10,
-          children: options.asMap().entries.map((entry) {
-            final i = entry.key;
-            final label = entry.value;
-            final selected = i == selectedIndex;
-            return InkWell(
-              onTap: () => onSelect(i),
-              borderRadius: BorderRadius.circular(10),
+          spacing: gap,
+          runSpacing: gap * 0.5,
+          children: options.asMap().entries.map((e) {
+            final sel = e.key == selected;
+            return GestureDetector(
+              onTap: () => onSelect(e.key),
               child: Container(
-                padding: EdgeInsets.symmetric(
-                  horizontal: isSmallScreen ? 12 : 14,
-                  vertical: isSmallScreen ? 6 : 8,
-                ),
+                padding: EdgeInsets.symmetric(horizontal: hPad, vertical: vPad),
                 decoration: BoxDecoration(
-                  gradient: selected
-                      ? LinearGradient(
-                    colors: [Brand.buttonColor1, Brand.buttonColor2], // <- Hier werden die Button-Farben verwendet
-                  )
-                      : null,
-                  color: selected ? null : Brand.bg,
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(
-                    color: selected ? Colors.transparent : Brand.textLight.withOpacity(0.3),
-                    width: 1.5,
-                  ),
+                  gradient: sel ? const LinearGradient(colors: [Brand.buttonColor1, Brand.buttonColor2]) : null,
+                  color: sel ? null : Brand.bg,
+                  borderRadius: BorderRadius.circular(vPad + 4),
+                  border: Border.all(color: sel ? Colors.transparent : Brand.textLight.withOpacity(0.3), width: 1.5),
                 ),
-                child: Text(
-                  label,
-                  style: TextStyle(
-                    color: selected ? Colors.white : Brand.textDark,
-                    fontSize: isSmallScreen ? 12 : 13,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
+                child: Text(e.value, style: TextStyle(color: sel ? Colors.white : Brand.textDark, fontSize: optionFont, fontWeight: FontWeight.w600)),
               ),
             );
           }).toList(),
@@ -698,453 +515,259 @@ class _PlayersScreenState extends State<PlayersScreen> {
     );
   }
 
-  Widget _playersContent(double padding, double titleSize, double labelSize) {
-    final screenHeight = MediaQuery.of(context).size.height;
-    final isSmallScreen = screenHeight < 550;
+  // ============ PLAYERS CARD ============
+  Widget _buildPlayersCard(double pad, double radius, double iconSize, double iconPad, double titleSize, double labelSize, double inputFont, double inputH, double inputV, double inputGap, double avatarSize) {
     final canAdd = _ctrls.length < _maxPlayers;
-
     return Container(
-      padding: EdgeInsets.all(padding),
+      padding: EdgeInsets.all(pad),
       decoration: BoxDecoration(
         color: Brand.cardBg,
-        borderRadius: BorderRadius.circular(18),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.06),
-            blurRadius: 16,
-            offset: const Offset(0, 6),
-          ),
-        ],
+        borderRadius: BorderRadius.circular(radius),
+        boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.06), blurRadius: 14, offset: const Offset(0, 5))],
       ),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Row(
+                mainAxisSize: MainAxisSize.min,
                 children: [
                   Container(
-                    padding: EdgeInsets.all(isSmallScreen ? 6 : 8),
-                    decoration: BoxDecoration(
-                      gradient: const LinearGradient(
-                        colors: [Brand.secondary, Brand.secondary],
-                      ),
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: Icon(
-                      Icons.people_rounded,
-                      color: Colors.white,
-                      size: isSmallScreen ? 16 : 18,
-                    ),
+                    padding: EdgeInsets.all(iconPad),
+                    decoration: BoxDecoration(color: Brand.secondary, borderRadius: BorderRadius.circular(iconPad + 3)),
+                    child: Icon(Icons.people_rounded, color: Colors.white, size: iconSize),
                   ),
-                  const SizedBox(width: 10),
-                  Text(
-                    'Spieler',
-                    style: TextStyle(
-                      color: Brand.textDark,
-                      fontSize: titleSize,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
+                  SizedBox(width: iconPad + 4),
+                  Text('Spieler', style: TextStyle(color: Brand.textDark, fontSize: titleSize, fontWeight: FontWeight.w700)),
                 ],
               ),
-              TextButton.icon(
-                onPressed: canAdd ? _addPlayer : null,
-                icon: Icon(
-                  Icons.add,
-                  size: isSmallScreen ? 14 : 16,
-                  color: canAdd ? Brand.primary : Brand.textLight,
-                ),
-                label: Text(
-                  'Hinzufügen',
-                  style: TextStyle(
-                    color: canAdd ? Brand.primary : Brand.textLight,
-                    fontWeight: FontWeight.w600,
-                    fontSize: isSmallScreen ? 12 : 13,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          SizedBox(height: isSmallScreen ? 10 : 18), // Mehr Abstand
-          ListView.separated(
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            itemCount: _ctrls.length,
-            separatorBuilder: (_, __) => SizedBox(height: isSmallScreen ? 8 : 16), // Mehr Abstand
-            itemBuilder: (_, i) => Row(
-              children: [
-                Expanded(
-                  child: TextField(
-                    controller: _ctrls[i],
-                    onChanged: (_) => setState(() {}),
-                    style: TextStyle(
-                      color: Brand.textDark,
-                      fontSize: isSmallScreen ? 13 : 14,
-                    ),
-                    cursorColor: Brand.primary,
-                    decoration: InputDecoration(
-                      labelText: 'Spieler ${i + 1}',
-                      labelStyle: TextStyle(fontSize: isSmallScreen ? 12 : 14),
-                      hintText: 'z.B. Max',
-                      hintStyle: TextStyle(
-                        color: Brand.textLight,
-                        fontSize: isSmallScreen ? 12 : 14,
-                      ),
-                      errorText: _isDuplicateIndex(i) ? 'Name bereits vergeben' : null,
-                      errorStyle: TextStyle(fontSize: isSmallScreen ? 10 : 12),
-                      filled: true,
-                      fillColor: Brand.bg,
-                      contentPadding: EdgeInsets.symmetric(
-                        horizontal: isSmallScreen ? 12 : 14,
-                        vertical: isSmallScreen ? 10 : 12,
-                      ),
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(12),
-                        borderSide: BorderSide.none,
-                      ),
-                      enabledBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(12),
-                        borderSide: BorderSide(color: Brand.textLight.withOpacity(0.2)),
-                      ),
-                      focusedBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(12),
-                        borderSide: const BorderSide(color: Brand.primary, width: 2),
-                      ),
-                      errorBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(12),
-                        borderSide: const BorderSide(color: Colors.red, width: 2),
-                      ),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                IconButton(
-                  tooltip: 'Entfernen',
-                  onPressed: _ctrls.length > 1
-                      ? () => setState(() => _ctrls.removeAt(i).dispose())
-                      : null,
-                  icon: Icon(
-                    Icons.delete_outline,
-                    color: _ctrls.length > 1 ? Colors.red.shade400 : Brand.textLight,
-                    size: isSmallScreen ? 18 : 20,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  bool _isDuplicateIndex(int i) {
-    final n = _ctrls[i].text.trim().toLowerCase();
-    if (n.isEmpty) return false;
-    int count = 0;
-    for (final c in _ctrls) {
-      if (c.text.trim().toLowerCase() == n) count++;
-    }
-    return count > 1;
-  }
-
-  void _showHelpDialog(BuildContext context) {
-    final screenHeight = MediaQuery.of(context).size.height;
-    final isSmallScreen = screenHeight < 550;
-
-    showDialog(
-      context: context,
-      builder: (context) => Dialog(
-        backgroundColor: Brand.cardBg,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        child: Container(
-          constraints: BoxConstraints(
-            maxWidth: 600,
-            maxHeight: isSmallScreen ? 500 : 700,
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              // Header
-              Container(
-                padding: EdgeInsets.all(isSmallScreen ? 16 : 24),
-                decoration: BoxDecoration(
-                  gradient: const LinearGradient(
-                    colors: [Brand.primary, Brand.primaryLight],
-                  ),
-                  borderRadius: const BorderRadius.only(
-                    topLeft: Radius.circular(20),
-                    topRight: Radius.circular(20),
-                  ),
-                ),
-                child: Row(
-                  children: [
-                    Icon(
-                      Icons.help_rounded,
-                      color: Colors.white,
-                      size: isSmallScreen ? 24 : 28,
-                    ),
-                    const SizedBox(width: 12),
-                    Text(
-                      'Spielanleitung',
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontSize: isSmallScreen ? 18 : 22,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                    const Spacer(),
-                    IconButton(
-                      icon: Icon(
-                        Icons.close_rounded,
-                        color: Colors.white,
-                        size: isSmallScreen ? 20 : 24,
-                      ),
-                      onPressed: () => Navigator.pop(context),
-                    ),
-                  ],
-                ),
-              ),
-
-              // Content
-              Flexible(
-                child: SingleChildScrollView(
-                  padding: EdgeInsets.all(isSmallScreen ? 16 : 24),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+              GestureDetector(
+                onTap: canAdd ? _addPlayer : null,
+                child: Container(
+                  padding: EdgeInsets.symmetric(horizontal: iconPad + 2, vertical: iconPad * 0.6),
+                  decoration: BoxDecoration(color: canAdd ? Brand.primary.withOpacity(0.1) : Colors.transparent, borderRadius: BorderRadius.circular(iconPad)),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
                     children: [
-                      _buildHelpSection(
-                        icon: Icons.track_changes_rounded,
-                        title: 'Punktzahl',
-                        content: 'Wähle zwischen 301, 501, 701 oder 1001 Startpunkten. '
-                            '501 ist der Standard für Turniere und bietet eine gute Balance '
-                            'zwischen Spiellänge und Spannung.',
-                        isSmallScreen: isSmallScreen,
-                      ),
-                      SizedBox(height: isSmallScreen ? 14 : 20),
-                      _buildHelpSection(
-                        icon: Icons.flag_rounded,
-                        title: 'Checkout-Regeln',
-                        content: '',
-                        isSmallScreen: isSmallScreen,
-                        children: [
-                          _buildCheckoutRule('Single Out', 'Mit jedem Feld auschecken', isSmallScreen: isSmallScreen),
-                          const SizedBox(height: 8),
-                          _buildCheckoutRule('Double Out', 'Mit Doppel auschecken (Standard)', isDefault: true, isSmallScreen: isSmallScreen),
-                          const SizedBox(height: 8),
-                          _buildCheckoutRule('Master Out', 'Mit Doppel oder Triple auschecken', isSmallScreen: isSmallScreen),
-                        ],
-                      ),
-                      SizedBox(height: isSmallScreen ? 14 : 20),
-                      _buildHelpSection(
-                        icon: Icons.emoji_events_rounded,
-                        title: 'Sets & Legs',
-                        content: 'Best-of 3 Sets bedeutet: Wer zuerst 2 Sets gewinnt, gewinnt das Spiel. '
-                            'Ein Set besteht aus mehreren Legs. Best-of 3 Legs bedeutet: '
-                            'Wer zuerst 2 Legs gewinnt, gewinnt das Set.',
-                        isSmallScreen: isSmallScreen,
-                      ),
-                      SizedBox(height: isSmallScreen ? 14 : 20),
-                      _buildHelpSection(
-                        icon: Icons.lightbulb_outline_rounded,
-                        title: 'Quick Start',
-                        content: '',
-                        isSmallScreen: isSmallScreen,
-                        children: [
-                          _buildQuickStartStep('1', 'Spielernamen eingeben', isSmallScreen),
-                          _buildQuickStartStep('2', 'Spielmodus konfigurieren', isSmallScreen),
-                          _buildQuickStartStep('3', 'Spiel starten und los geht\'s!', isSmallScreen),
-                        ],
-                      ),
-                      SizedBox(height: isSmallScreen ? 14 : 20),
-                      Container(
-                        padding: EdgeInsets.all(isSmallScreen ? 12 : 16),
-                        decoration: BoxDecoration(
-                          color: Brand.accent.withOpacity(0.1),
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(color: Brand.accent.withOpacity(0.3)),
-                        ),
-                        child: Row(
-                          children: [
-                            Icon(
-                              Icons.tips_and_updates_rounded,
-                              color: Brand.accent,
-                              size: isSmallScreen ? 20 : 24,
-                            ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: Text(
-                                'Tipp: Ein 180er ist das Maximum pro Wurf (3x Triple 20)',
-                                style: TextStyle(
-                                  color: Brand.textDark,
-                                  fontSize: isSmallScreen ? 11 : 13,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
+                      Icon(Icons.add, size: iconSize * 0.85, color: canAdd ? Brand.primary : Brand.textLight),
+                      SizedBox(width: 4),
+                      Text('Neu', style: TextStyle(color: canAdd ? Brand.primary : Brand.textLight, fontSize: labelSize, fontWeight: FontWeight.w600)),
                     ],
                   ),
                 ),
               ),
             ],
           ),
-        ),
+          SizedBox(height: inputGap * 0.8),
+          Expanded(
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final estimatedHeight = _ctrls.length * (avatarSize + inputGap);
+                final hasEnoughSpace = constraints.maxHeight >= estimatedHeight;
+                if (hasEnoughSpace) {
+                  return Column(
+                    mainAxisAlignment: MainAxisAlignment.start,
+                    children: List.generate(_ctrls.length, (i) => Padding(
+                      padding: EdgeInsets.only(bottom: i < _ctrls.length - 1 ? inputGap * 1.5 : 0),
+                      child: _buildPlayerInput(i, inputFont, inputH, inputV, iconSize, avatarSize),
+                    )),
+                  );
+                } else {
+                  return SingleChildScrollView(
+                    physics: const BouncingScrollPhysics(),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.start,
+                      children: List.generate(_ctrls.length, (i) => Padding(
+                        padding: EdgeInsets.only(bottom: i < _ctrls.length - 1 ? inputGap : 0),
+                        child: _buildPlayerInput(i, inputFont, inputH, inputV, iconSize, avatarSize),
+                      )),
+                    ),
+                  );
+                }
+              },
+            ),
+          ),
+        ],
       ),
     );
   }
 
-  Widget _buildHelpSection({
-    required IconData icon,
-    required String title,
-    required String content,
-    required bool isSmallScreen,
-    List<Widget>? children,
-  }) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+  Widget _buildPlayerInput(int index, double fontSize, double padH, double padV, double iconSize, double avatarSize) {
+    final dup = _isDuplicateIndex(index);
+    final rad = (padV * 0.9).clamp(8.0, 16.0);
+    final avatar = AvatarData.avatars[_avatarIndices[index]];
+
+    return Row(
       children: [
-        Row(
-          children: [
-            Container(
-              padding: EdgeInsets.all(isSmallScreen ? 6 : 8),
-              decoration: BoxDecoration(
-                color: Brand.primary.withOpacity(0.1),
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Icon(icon, color: Brand.primary, size: isSmallScreen ? 18 : 20),
+        GestureDetector(
+          onTap: () => _selectAvatar(index),
+          child: Container(
+            width: avatarSize,
+            height: avatarSize,
+            decoration: BoxDecoration(
+              color: avatar.color.withOpacity(0.15),
+              borderRadius: BorderRadius.circular(avatarSize * 0.3),
+              border: Border.all(color: avatar.color, width: 2),
             ),
-            const SizedBox(width: 12),
-            Text(
-              title,
-              style: TextStyle(
-                color: Brand.textDark,
-                fontSize: isSmallScreen ? 14 : 16,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-          ],
+            child: Icon(avatar.icon, color: avatar.color, size: avatarSize * 0.55),
+          ),
         ),
-        if (content.isNotEmpty) ...[
-          SizedBox(height: isSmallScreen ? 8 : 10),
-          Text(
-            content,
-            style: TextStyle(
-              color: Brand.textMedium,
-              fontSize: isSmallScreen ? 12 : 14,
-              height: 1.5,
+        SizedBox(width: padH * 0.8),
+        Expanded(
+          child: TextField(
+            controller: _ctrls[index],
+            onChanged: (_) => setState(() {}),
+            autocorrect: false,
+            enableSuggestions: true,
+            keyboardType: TextInputType.name,
+            textInputAction: index < _ctrls.length - 1 ? TextInputAction.next : TextInputAction.done,
+            style: TextStyle(color: Brand.textDark, fontSize: fontSize, fontWeight: FontWeight.w500),
+            decoration: InputDecoration(
+              hintText: 'Spieler ${index + 1}',
+              hintStyle: TextStyle(color: Brand.textLight, fontSize: fontSize),
+              isDense: true,
+              contentPadding: EdgeInsets.symmetric(horizontal: padH, vertical: padV),
+              filled: true,
+              fillColor: dup ? Colors.red.withOpacity(0.08) : Brand.bg,
+              border: OutlineInputBorder(borderRadius: BorderRadius.circular(rad), borderSide: BorderSide.none),
+              enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(rad), borderSide: BorderSide(color: dup ? Colors.red.shade300 : Brand.textLight.withOpacity(0.2), width: 1.5)),
+              focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(rad), borderSide: BorderSide(color: dup ? Colors.red : Brand.primary, width: 2)),
             ),
           ),
-        ],
-        if (children != null) ...[
-          SizedBox(height: isSmallScreen ? 10 : 12),
-          ...children,
-        ],
+        ),
+        SizedBox(width: padH * 0.5),
+        GestureDetector(
+          onTap: _ctrls.length > 1 ? () => _removePlayer(index) : null,
+          child: Container(
+            padding: EdgeInsets.all(padH * 0.4),
+            decoration: BoxDecoration(
+              color: _ctrls.length > 1 ? Colors.red.withOpacity(0.1) : Colors.transparent,
+              borderRadius: BorderRadius.circular(rad * 0.8),
+            ),
+            child: Icon(Icons.close, size: iconSize * 0.8, color: _ctrls.length > 1 ? Colors.red.shade400 : Brand.textLight),
+          ),
+        ),
       ],
     );
   }
+}
 
-  Widget _buildCheckoutRule(String name, String description, {bool isDefault = false, required bool isSmallScreen}) {
-    return Container(
-      padding: EdgeInsets.all(isSmallScreen ? 10 : 12),
-      decoration: BoxDecoration(
-        color: isDefault ? Brand.secondary.withOpacity(0.1) : Brand.bg,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(
-          color: isDefault ? Brand.secondary.withOpacity(0.3) : Brand.textLight.withOpacity(0.2),
-        ),
-      ),
-      child: Row(
-        children: [
-          if (isDefault)
-            Container(
-              padding: EdgeInsets.symmetric(
-                horizontal: isSmallScreen ? 6 : 8,
-                vertical: 4,
-              ),
-              decoration: BoxDecoration(
-                color: Brand.secondary,
-                borderRadius: BorderRadius.circular(6),
-              ),
-              child: Text(
-                'Standard',
-                style: TextStyle(
-                  color: Colors.white,
-                  fontSize: isSmallScreen ? 9 : 10,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-            ),
-          if (isDefault) const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+// ============ AVATAR PICKER DIALOG ============
+class _AvatarPickerDialog extends StatelessWidget {
+  final int currentIndex;
+  final Function(int) onSelect;
+
+  const _AvatarPickerDialog({required this.currentIndex, required this.onSelect});
+
+  @override
+  Widget build(BuildContext context) {
+    final size = MediaQuery.of(context).size;
+    final s = (size.width / 450).clamp(0.7, 1.2);
+    final pad = (14 * s).clamp(10.0, 20.0);
+    final avatarSize = (42 * s).clamp(32.0, 54.0);
+    final titleSize = (18 * s).clamp(14.0, 22.0);
+    final radius = (14 * s).clamp(10.0, 18.0);
+
+    return Dialog(
+      backgroundColor: Brand.cardBg,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(radius)),
+      child: Container(
+        constraints: BoxConstraints(maxWidth: 320 * s),
+        padding: EdgeInsets.all(pad),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Row(
               children: [
-                Text(
-                  name,
-                  style: TextStyle(
-                    color: Brand.textDark,
-                    fontSize: isSmallScreen ? 12 : 13,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  description,
-                  style: TextStyle(
-                    color: Brand.textMedium,
-                    fontSize: isSmallScreen ? 11 : 12,
-                  ),
-                ),
+                Icon(Icons.face, color: Brand.primary, size: titleSize * 1.1),
+                SizedBox(width: pad * 0.5),
+                Text('Avatar wählen', style: TextStyle(fontSize: titleSize, fontWeight: FontWeight.w700, color: Brand.textDark)),
+                const Spacer(),
+                GestureDetector(onTap: () => Navigator.pop(context), child: Icon(Icons.close, color: Brand.textMedium, size: titleSize)),
               ],
             ),
-          ),
-        ],
+            SizedBox(height: pad),
+            Wrap(
+              spacing: pad * 0.5,
+              runSpacing: pad * 0.5,
+              children: List.generate(AvatarData.avatars.length, (i) {
+                final avatar = AvatarData.avatars[i];
+                final isSelected = i == currentIndex;
+                return GestureDetector(
+                  onTap: () => onSelect(i),
+                  child: Container(
+                    width: avatarSize,
+                    height: avatarSize,
+                    decoration: BoxDecoration(
+                      color: avatar.color.withOpacity(isSelected ? 0.25 : 0.1),
+                      borderRadius: BorderRadius.circular(avatarSize * 0.25),
+                      border: Border.all(color: isSelected ? avatar.color : Colors.transparent, width: 2.5),
+                    ),
+                    child: Icon(avatar.icon, color: avatar.color, size: avatarSize * 0.5),
+                  ),
+                );
+              }),
+            ),
+          ],
+        ),
       ),
     );
   }
+}
 
-  Widget _buildQuickStartStep(String number, String text, bool isSmallScreen) {
-    return Padding(
-      padding: EdgeInsets.only(bottom: isSmallScreen ? 8 : 10),
-      child: Row(
-        children: [
-          Container(
-            width: isSmallScreen ? 24 : 28,
-            height: isSmallScreen ? 24 : 28,
-            decoration: BoxDecoration(
-              gradient: const LinearGradient(
-                colors: [Brand.primary, Brand.primaryLight],
-              ),
-              shape: BoxShape.circle,
-            ),
-            child: Center(
-              child: Text(
-                number,
-                style: TextStyle(
-                  color: Colors.white,
-                  fontSize: isSmallScreen ? 11 : 13,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-            ),
+// ============ MOBILE CARD PAGER ============
+class _MobileCardPager extends StatefulWidget {
+  final Widget modeCard;
+  final Widget playersCard;
+  final double dotSize;
+  final double dotGap;
+
+  const _MobileCardPager({required this.modeCard, required this.playersCard, required this.dotSize, required this.dotGap});
+
+  @override
+  State<_MobileCardPager> createState() => _MobileCardPagerState();
+}
+
+class _MobileCardPagerState extends State<_MobileCardPager> {
+  final PageController _pageController = PageController();
+  int _currentPage = 0;
+
+  @override
+  void dispose() {
+    _pageController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: [
+        Expanded(
+          child: PageView(
+            controller: _pageController,
+            onPageChanged: (index) => setState(() => _currentPage = index),
+            children: [widget.modeCard, widget.playersCard],
           ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Text(
-              text,
-              style: TextStyle(
-                color: Brand.textDark,
-                fontSize: isSmallScreen ? 12 : 14,
-                fontWeight: FontWeight.w600,
+        ),
+        SizedBox(height: widget.dotGap),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: List.generate(2, (index) {
+            final isActive = index == _currentPage;
+            return GestureDetector(
+              onTap: () => _pageController.animateToPage(index, duration: const Duration(milliseconds: 300), curve: Curves.easeInOut),
+              child: Container(
+                margin: EdgeInsets.symmetric(horizontal: widget.dotGap * 0.5),
+                width: isActive ? widget.dotSize * 2.5 : widget.dotSize,
+                height: widget.dotSize,
+                decoration: BoxDecoration(color: isActive ? Brand.primary : Brand.textLight.withOpacity(0.3), borderRadius: BorderRadius.circular(widget.dotSize / 2)),
               ),
-            ),
-          ),
-        ],
-      ),
+            );
+          }),
+        ),
+      ],
     );
   }
 }

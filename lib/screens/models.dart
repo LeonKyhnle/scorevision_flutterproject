@@ -18,9 +18,11 @@ class GameSettings {
 class PlayerModel {
   final String id;
   final String name;
+  final int? avatarIndex;  // ✅ Avatar-Index für die Anzeige im GameScreen
 
   PlayerModel({
     required this.id,
     required this.name,
+    this.avatarIndex,
   });
 }

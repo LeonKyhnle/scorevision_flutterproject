@@ -1,362 +1,726 @@
 import 'package:flutter/material.dart';
-import 'players_screen.dart' show Brand;
+import 'package:flutter/foundation.dart' show kIsWeb, defaultTargetPlatform, TargetPlatform;
+import 'game_screen.dart' show Brand, AvatarData;
+import '../main.dart';  // fuer globalWsClient
 
-class GameOverScreen extends StatelessWidget {
+class GameOverScreen extends StatefulWidget {
   const GameOverScreen({super.key});
 
   @override
+  State<GameOverScreen> createState() => _GameOverScreenState();
+}
+
+class _GameOverScreenState extends State<GameOverScreen> with SingleTickerProviderStateMixin {
+  late AnimationController _animController;
+  late Animation<double> _scaleAnim;
+  late Animation<double> _fadeAnim;
+
+  @override
+  void initState() {
+    super.initState();
+    _animController = AnimationController(
+      duration: const Duration(milliseconds: 800),
+      vsync: this,
+    );
+    _scaleAnim = Tween<double>(begin: 0.8, end: 1.0).animate(
+      CurvedAnimation(parent: _animController, curve: Curves.elasticOut),
+    );
+    _fadeAnim = Tween<double>(begin: 0.0, end: 1.0).animate(
+      CurvedAnimation(parent: _animController, curve: Curves.easeOut),
+    );
+    _animController.forward();
+  }
+
+  @override
+  void dispose() {
+    _animController.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final args =
-        (ModalRoute.of(context)?.settings.arguments as Map<String, dynamic>?) ??
-            {};
-    final List<dynamic> results =
-    (args['results'] as List<dynamic>? ?? <dynamic>[]);
+    final args = (ModalRoute.of(context)?.settings.arguments as Map<String, dynamic>?) ?? {};
+
+    // Match-Stats extrahieren
+    final List<dynamic> results = (args['results'] as List<dynamic>? ?? <dynamic>[]);
 
     // Sortiert nach Durchschnitt absteigend
     final sorted = List<Map<String, dynamic>>.from(
       results.cast<Map<String, dynamic>>(),
-    )..sort(
-          (a, b) =>
-          ((b['avg'] ?? 0.0) as num).compareTo((a['avg'] ?? 0.0) as num),
-    );
+    )..sort((a, b) => ((b['avg'] ?? 0.0) as num).compareTo((a['avg'] ?? 0.0) as num));
 
-    // Responsive Variablen für 14 Zoll Standard
-    final screenHeight = MediaQuery.of(context).size.height;
-    final isSmallScreen = screenHeight < 550;
-    
-    final bannerHeight = isSmallScreen ? 60.0 : 70.0;
-    final bannerTextSize = isSmallScreen ? 18.0 : 22.0;
-    final iconSize = isSmallScreen ? 22.0 : 28.0;
-    final cardPadding = isSmallScreen ? 14.0 : 18.0;
-    final nameSize = isSmallScreen ? 18.0 : 22.0;
-    final avgSize = isSmallScreen ? 15.0 : 18.0;
-    final rankSize = isSmallScreen ? 24.0 : 32.0;
-    final buttonSize = isSmallScreen ? 14.0 : 16.0;
+    // Beste Stats
+    double bestAverage = sorted.isNotEmpty ? ((sorted[0]['avg'] ?? 0.0) as num).toDouble() : 0.0;
+    List<int> allBestThrows = [];
+    for (final player in sorted) {
+      final throws = player['bestThrows'] as List<dynamic>?;
+      if (throws != null) {
+        allBestThrows.addAll(throws.cast<int>());
+      }
+    }
+    allBestThrows.sort((a, b) => b.compareTo(a));
+    final top3Throws = allBestThrows.take(3).toList();
+
+    // ============ RESPONSIVE SETUP (wie andere Screens) ============
+    final mq = MediaQuery.of(context);
+    final h = mq.size.height - mq.padding.top - mq.padding.bottom;
+    final w = mq.size.width - mq.padding.left - mq.padding.right;
+
+    final isLandscape = w > h;
+    final isTouchDevice = kIsWeb &&
+        (defaultTargetPlatform == TargetPlatform.iOS ||
+            defaultTargetPlatform == TargetPlatform.android);
+    final isPhoneLandscape = isTouchDevice && isLandscape && h < 500;
+
+    // Bitte drehen Screen
+    if (h < 250 || isPhoneLandscape) {
+      return Scaffold(
+        backgroundColor: Brand.bg,
+        body: SafeArea(
+          child: Center(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.screen_rotation_rounded, size: 48, color: Brand.primary),
+                const SizedBox(height: 16),
+                Text('Bitte drehen', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: Brand.textDark)),
+                const SizedBox(height: 8),
+                Text('Für eine bessere Ansicht', style: TextStyle(fontSize: 14, color: Brand.textMedium)),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    // ============ DEVICE CATEGORIES ============
+    final isPhone = w < 600;
+    final isTablet = w >= 600 && w < 1000;
+    final isDesktop = w >= 1000;
+
+    // ============ SCALES (wie andere Screens) ============
+    final hs = (h / 700).clamp(0.3, 2.0);
+    final ws = (w / 450).clamp(0.3, 1.8);
+    final s = (hs * 0.7 + ws * 0.3).clamp(0.3, 2.0);
+
+    // Phone-spezifische Skalierung
+    final phoneScale = isPhone ? 0.65 : 1.0;
+
+    // Desktop-Skalierung basierend auf Bildschirmhöhe
+    final desktopHeightScale = isDesktop ? (h / 900).clamp(0.7, 1.2) : 1.0;
+
+    // ============ SIZES (einheitlich wie andere Screens) ============
+    final pad = (18 * s * phoneScale).clamp(4.0, 42.0);
+    final gap = (16 * s * phoneScale).clamp(3.0, 40.0);
+    final iconSize = (24 * s * phoneScale).clamp(10.0, 50.0);
+    final iconPad = (10 * s * phoneScale).clamp(3.0, 22.0);
+    final titleSize = (22 * s * phoneScale).clamp(9.0, 46.0);
+    final labelSize = (15 * s * phoneScale).clamp(7.0, 30.0);
+    final radius = (18 * s * phoneScale).clamp(4.0, 38.0);
+
+    // Winner card sizes
+    final winnerAvatarSize = isPhone
+        ? (70 * s).clamp(50.0, 90.0)
+        : isTablet
+        ? (90 * s).clamp(70.0, 120.0)
+        : (80 * s * desktopHeightScale).clamp(60.0, 110.0);
+    final winnerNameSize = isPhone
+        ? (24 * s).clamp(18.0, 32.0)
+        : isDesktop
+        ? (28 * s * desktopHeightScale).clamp(20.0, 40.0)
+        : (26 * s).clamp(20.0, 36.0);
+    final winnerAvgSize = isPhone
+        ? (40 * s).clamp(30.0, 52.0)
+        : isDesktop
+        ? (48 * s * desktopHeightScale).clamp(36.0, 64.0)
+        : (44 * s).clamp(34.0, 58.0);
+
+    // Other player sizes
+    final playerAvatarSize = isPhone
+        ? (36 * s).clamp(28.0, 46.0)
+        : isDesktop
+        ? (44 * s * desktopHeightScale).clamp(34.0, 58.0)
+        : (40 * s).clamp(32.0, 52.0);
+    final playerNameSize = isPhone
+        ? (14 * s).clamp(11.0, 18.0)
+        : isDesktop
+        ? (16 * s * desktopHeightScale).clamp(12.0, 22.0)
+        : (15 * s).clamp(12.0, 20.0);
+    final playerAvgSize = isPhone
+        ? (18 * s).clamp(14.0, 24.0)
+        : isDesktop
+        ? (22 * s * desktopHeightScale).clamp(16.0, 30.0)
+        : (20 * s).clamp(16.0, 28.0);
+
+    // Stat chip sizes
+    final statIconSize = isPhone ? (12 * s).clamp(9.0, 16.0) : (16 * s).clamp(12.0, 22.0);
+    final statLabelSize = isPhone ? (8 * s).clamp(6.0, 11.0) : (10 * s).clamp(8.0, 14.0);
+    final statValueSize = isPhone ? (11 * s).clamp(9.0, 15.0) : (13 * s).clamp(10.0, 18.0);
+
+    // Button sizes
+    final buttonPad = (16 * s * phoneScale).clamp(8.0, 28.0);
+    final buttonFontSize = (16 * s * phoneScale).clamp(10.0, 24.0);
+    final buttonIconSize = (20 * s * phoneScale).clamp(14.0, 32.0);
+
+    // Wide layout
+    final isWide = (isDesktop || (isTablet && isLandscape)) && h >= 400;
 
     return Scaffold(
       backgroundColor: Brand.bg,
-      drawer: _buildNavigationDrawer(context, isSmallScreen),
-      appBar: AppBar(
-        backgroundColor: Colors.transparent,
-        elevation: 0,
-        toolbarHeight: isSmallScreen ? 56 : 64,
-        centerTitle: false,
-        leading: Builder(
-          builder: (context) => IconButton(
-            icon: Icon(
-              Icons.menu_rounded,
-              color: Brand.textDark,
-              size: isSmallScreen ? 22 : 26,
-            ),
-            onPressed: () => Scaffold.of(context).openDrawer(),
-          ),
-        ),
-        title: Row(
-          mainAxisAlignment: MainAxisAlignment.start,
-          crossAxisAlignment: CrossAxisAlignment.center,
-          children: [
-            Image.asset(
-              'assets/images/logo.png',
-              height: isSmallScreen ? 60 : 80,
-              fit: BoxFit.contain,
-            ),
-            const SizedBox(width: 10),
-            Text(
-              'ScoreVision',
-              style: TextStyle(
-                fontSize: isSmallScreen ? 20 : 26,
-                fontWeight: FontWeight.w800,
-                color: Brand.textDark,
-                letterSpacing: -0.3,
-              ),
-            ),
-          ],
-        ),
-      ),
-      body: Column(
-        children: [
-          // Lila Banner mit Pokal und "Spiel beendet" als Card
-          Padding(
-            padding: EdgeInsets.fromLTRB(
-              isSmallScreen ? 14 : 18,
-              isSmallScreen ? 8 : 12,
-              isSmallScreen ? 14 : 18,
-              isSmallScreen ? 8 : 12,
-            ),
-            child: Container(
-              height: bannerHeight,
-              decoration: BoxDecoration(
-                gradient: const LinearGradient(
-                  colors: [Brand.primary, Brand.secondary],
-                ),
-                borderRadius: BorderRadius.circular(16),
-              ),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
+      body: SafeArea(
+        child: AnimatedBuilder(
+          animation: _animController,
+          builder: (context, child) => FadeTransition(
+            opacity: _fadeAnim,
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(pad, pad * 0.5, pad, pad),
+              child: Column(
                 children: [
-                  Icon(
-                    Icons.emoji_events,
-                    color: Colors.white,
-                    size: iconSize,
-                  ),
-                  const SizedBox(width: 12),
-                  Text(
-                    'Spiel beendet',
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontSize: bannerTextSize,
-                      fontWeight: FontWeight.w900,
-                      letterSpacing: 0.3,
+                  // ===== HEADER (wie andere Screens) =====
+                  Padding(
+                    padding: EdgeInsets.only(bottom: pad * 0.5),
+                    child: Row(
+                      children: [
+                        Container(
+                          padding: EdgeInsets.all(iconPad),
+                          decoration: BoxDecoration(
+                            gradient: const LinearGradient(colors: [Color(0xFFFFD700), Color(0xFFFFA500)]),
+                            borderRadius: BorderRadius.circular(iconPad + 4),
+                            boxShadow: [
+                              BoxShadow(
+                                color: const Color(0xFFFFD700).withOpacity(0.4),
+                                blurRadius: 12,
+                                offset: const Offset(0, 4),
+                              ),
+                            ],
+                          ),
+                          child: Icon(Icons.emoji_events_rounded, color: Colors.white, size: iconSize),
+                        ),
+                        SizedBox(width: gap * 0.8),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                'Spiel beendet!',
+                                style: TextStyle(
+                                  fontSize: titleSize,
+                                  fontWeight: FontWeight.w800,
+                                  color: Brand.textDark,
+                                ),
+                              ),
+                              Text(
+                                'Herzlichen Glückwunsch',
+                                style: TextStyle(
+                                  fontSize: labelSize * 0.85,
+                                  color: Brand.textMedium,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
                     ),
                   ),
+
+                  // ===== CONTENT =====
+                  Expanded(
+                    child: isWide
+                        ? _buildWideLayout(
+                      sorted: sorted,
+                      top3Throws: top3Throws,
+                      bestAverage: bestAverage,
+                      pad: pad,
+                      gap: gap,
+                      radius: radius,
+                      winnerAvatarSize: winnerAvatarSize,
+                      winnerNameSize: winnerNameSize,
+                      winnerAvgSize: winnerAvgSize,
+                      playerAvatarSize: playerAvatarSize,
+                      playerNameSize: playerNameSize,
+                      playerAvgSize: playerAvgSize,
+                      statIconSize: statIconSize,
+                      statLabelSize: statLabelSize,
+                      statValueSize: statValueSize,
+                      labelSize: labelSize,
+                    )
+                        : _buildNarrowLayout(
+                      sorted: sorted,
+                      top3Throws: top3Throws,
+                      bestAverage: bestAverage,
+                      pad: pad,
+                      gap: gap,
+                      radius: radius,
+                      winnerAvatarSize: winnerAvatarSize,
+                      winnerNameSize: winnerNameSize,
+                      winnerAvgSize: winnerAvgSize,
+                      playerAvatarSize: playerAvatarSize,
+                      playerNameSize: playerNameSize,
+                      playerAvgSize: playerAvgSize,
+                      statIconSize: statIconSize,
+                      statLabelSize: statLabelSize,
+                      statValueSize: statValueSize,
+                      labelSize: labelSize,
+                    ),
+                  ),
+
+                  SizedBox(height: gap),
+
+                  // ===== BUTTONS (wie andere Screens) =====
+                  _buildButtons(buttonPad, buttonFontSize, buttonIconSize, radius, gap),
                 ],
               ),
             ),
           ),
+        ),
+      ),
+    );
+  }
 
-          // Platzierungs-Cards
-          Expanded(
-            child: Padding(
-              padding: EdgeInsets.symmetric(
-                horizontal: isSmallScreen ? 14 : 18,
+  Widget _buildWideLayout({
+    required List<Map<String, dynamic>> sorted,
+    required List<int> top3Throws,
+    required double bestAverage,
+    required double pad,
+    required double gap,
+    required double radius,
+    required double winnerAvatarSize,
+    required double winnerNameSize,
+    required double winnerAvgSize,
+    required double playerAvatarSize,
+    required double playerNameSize,
+    required double playerAvgSize,
+    required double statIconSize,
+    required double statLabelSize,
+    required double statValueSize,
+    required double labelSize,
+  }) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // Left: Winner Card
+        Expanded(
+          flex: 3,
+          child: sorted.isNotEmpty
+              ? _WinnerCard(
+            player: sorted[0],
+            avatarSize: winnerAvatarSize,
+            nameSize: winnerNameSize,
+            avgSize: winnerAvgSize,
+            pad: pad,
+            radius: radius,
+            scaleAnim: _scaleAnim,
+          )
+              : _EmptyState(radius: radius),
+        ),
+        SizedBox(width: gap),
+        // Right: Stats + Other Players
+        Expanded(
+          flex: 2,
+          child: Column(
+            children: [
+              // Stats Bar
+              _StatsBar(
+                top3Throws: top3Throws,
+                bestAverage: bestAverage,
+                iconSize: statIconSize,
+                labelSize: statLabelSize,
+                valueSize: statValueSize,
+                pad: pad,
+                gap: gap,
+                radius: radius,
+                isVertical: true,
               ),
-              child: sorted.isEmpty
-                  ? Center(
-                child: Text(
-                  'Keine Ergebnisse vorhanden',
-                  style: TextStyle(
-                    color: Brand.textMedium,
-                    fontSize: 18,
-                    fontWeight: FontWeight.w600,
+              SizedBox(height: gap),
+              // Other Players
+              Expanded(
+                child: _OtherPlayersList(
+                  players: sorted.length > 1 ? sorted.sublist(1) : [],
+                  avatarSize: playerAvatarSize,
+                  nameSize: playerNameSize,
+                  avgSize: playerAvgSize,
+                  pad: pad,
+                  gap: gap,
+                  radius: radius,
+                  labelSize: labelSize,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildNarrowLayout({
+    required List<Map<String, dynamic>> sorted,
+    required List<int> top3Throws,
+    required double bestAverage,
+    required double pad,
+    required double gap,
+    required double radius,
+    required double winnerAvatarSize,
+    required double winnerNameSize,
+    required double winnerAvgSize,
+    required double playerAvatarSize,
+    required double playerNameSize,
+    required double playerAvgSize,
+    required double statIconSize,
+    required double statLabelSize,
+    required double statValueSize,
+    required double labelSize,
+  }) {
+    return Column(
+      children: [
+        // Stats Bar (horizontal)
+        _StatsBar(
+          top3Throws: top3Throws,
+          bestAverage: bestAverage,
+          iconSize: statIconSize,
+          labelSize: statLabelSize,
+          valueSize: statValueSize,
+          pad: pad,
+          gap: gap,
+          radius: radius,
+          isVertical: false,
+        ),
+        SizedBox(height: gap),
+        // Winner Card
+        Expanded(
+          flex: 3,
+          child: sorted.isNotEmpty
+              ? _WinnerCard(
+            player: sorted[0],
+            avatarSize: winnerAvatarSize,
+            nameSize: winnerNameSize,
+            avgSize: winnerAvgSize,
+            pad: pad,
+            radius: radius,
+            scaleAnim: _scaleAnim,
+          )
+              : _EmptyState(radius: radius),
+        ),
+        SizedBox(height: gap),
+        // Other Players
+        if (sorted.length > 1)
+          Expanded(
+            flex: 2,
+            child: _OtherPlayersList(
+              players: sorted.sublist(1),
+              avatarSize: playerAvatarSize,
+              nameSize: playerNameSize,
+              avgSize: playerAvgSize,
+              pad: pad,
+              gap: gap,
+              radius: radius,
+              labelSize: labelSize,
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _buildButtons(double buttonPad, double buttonFontSize, double buttonIconSize, double radius, double gap) {
+    return Row(
+      children: [
+        // Home Button
+        Expanded(
+          child: Container(
+            decoration: BoxDecoration(
+              color: Brand.cardBg,
+              borderRadius: BorderRadius.circular(radius),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withOpacity(0.06),
+                  blurRadius: 14,
+                  offset: const Offset(0, 5),
+                ),
+              ],
+            ),
+            child: Material(
+              color: Colors.transparent,
+              child: InkWell(
+                onTap: () {
+                  globalWsClient?.sendNavigate('/start');
+                  Navigator.of(context).pushNamedAndRemoveUntil('/start', (route) => false);
+                },
+                borderRadius: BorderRadius.circular(radius),
+                child: Padding(
+                  padding: EdgeInsets.symmetric(vertical: buttonPad),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(Icons.home_rounded, size: buttonIconSize, color: Brand.textDark),
+                      SizedBox(width: gap * 0.4),
+                      Text(
+                        'Start',
+                        style: TextStyle(
+                          color: Brand.textDark,
+                          fontSize: buttonFontSize,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
                   ),
-                ),
-              )
-                  : ListView.separated(
-                itemCount: sorted.length,
-                separatorBuilder: (context, index) => SizedBox(
-                  height: isSmallScreen ? 10 : 14,
-                ),
-                itemBuilder: (context, i) => _PlacementCard(
-                  rank: i + 1,
-                  name: (sorted[i]['name'] as String?) ?? '-',
-                  average: ((sorted[i]['avg'] ?? 0.0) as num).toDouble(),
-                  cardPadding: cardPadding,
-                  nameSize: nameSize,
-                  avgSize: avgSize,
-                  rankSize: rankSize,
-                  isSmallScreen: isSmallScreen,
                 ),
               ),
             ),
           ),
-
-          // Buttons: Menü & Neues Spiel (exakt wie PlayersScreen)
-          Padding(
-            padding: EdgeInsets.all(isSmallScreen ? 14 : 18),
-            child: Row(
-              children: [
-                Expanded(
-                  child: SizedBox(
-                    height: isSmallScreen ? 50 : 56,
-                    child: ElevatedButton(
-                      onPressed: () => Navigator.of(context)
-                          .pushNamed('/start'),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: Brand.cardBg,
-                        foregroundColor: Brand.textDark,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(14),
+        ),
+        SizedBox(width: gap),
+        // New Game Button
+        Expanded(
+          flex: 2,
+          child: Container(
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(radius),
+              gradient: const LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [Brand.primary, Brand.primaryLight],
+              ),
+              boxShadow: [
+                BoxShadow(
+                  color: Brand.primary.withOpacity(0.4),
+                  blurRadius: 20,
+                  offset: const Offset(0, 10),
+                ),
+              ],
+            ),
+            child: Material(
+              color: Colors.transparent,
+              child: InkWell(
+                onTap: () {
+                  globalWsClient?.sendNavigate('/players');
+                  Navigator.of(context).pushNamedAndRemoveUntil('/players', (route) => false);
+                },
+                borderRadius: BorderRadius.circular(radius),
+                child: Padding(
+                  padding: EdgeInsets.symmetric(vertical: buttonPad),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Container(
+                        padding: EdgeInsets.all(buttonIconSize * 0.3),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withOpacity(0.25),
+                          shape: BoxShape.circle,
                         ),
-                        elevation: 0,
-                        side: const BorderSide(color: Brand.textLight, width: 1.5),
+                        child: Icon(Icons.play_arrow_rounded, size: buttonIconSize, color: Colors.white),
+                      ),
+                      SizedBox(width: gap * 0.5),
+                      Text(
+                        'Neues Spiel',
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: buttonFontSize,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+// ============ WINNER CARD ============
+class _WinnerCard extends StatelessWidget {
+  final Map<String, dynamic> player;
+  final double avatarSize;
+  final double nameSize;
+  final double avgSize;
+  final double pad;
+  final double radius;
+  final Animation<double> scaleAnim;
+
+  const _WinnerCard({
+    required this.player,
+    required this.avatarSize,
+    required this.nameSize,
+    required this.avgSize,
+    required this.pad,
+    required this.radius,
+    required this.scaleAnim,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final name = (player['name'] as String?) ?? 'Gewinner';
+    final avg = ((player['avg'] ?? 0.0) as num).toDouble();
+    final avatarIndex = (player['avatarIndex'] as int?) ?? 0;
+    final avatar = AvatarData.avatars[avatarIndex.clamp(0, AvatarData.avatars.length - 1)];
+
+    return ScaleTransition(
+      scale: scaleAnim,
+      child: Container(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [
+              const Color(0xFFFFD700).withOpacity(0.15),
+              const Color(0xFFFFA500).withOpacity(0.08),
+            ],
+          ),
+          borderRadius: BorderRadius.circular(radius),
+          border: Border.all(color: const Color(0xFFFFD700).withOpacity(0.4), width: 2),
+          boxShadow: [
+            BoxShadow(
+              color: const Color(0xFFFFD700).withOpacity(0.2),
+              blurRadius: 30,
+              offset: const Offset(0, 10),
+            ),
+          ],
+        ),
+        child: Stack(
+          children: [
+            // Background decorations
+            Positioned(
+              top: -20,
+              right: -20,
+              child: Container(
+                width: 100,
+                height: 100,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: RadialGradient(
+                    colors: [
+                      const Color(0xFFFFD700).withOpacity(0.3),
+                      const Color(0xFFFFD700).withOpacity(0.0),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            Positioned(
+              bottom: -30,
+              left: -30,
+              child: Container(
+                width: 120,
+                height: 120,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: RadialGradient(
+                    colors: [
+                      const Color(0xFFFFA500).withOpacity(0.2),
+                      const Color(0xFFFFA500).withOpacity(0.0),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            // Content
+            Center(
+              child: Padding(
+                padding: EdgeInsets.all(pad),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    // Crown
+                    Icon(
+                      Icons.workspace_premium_rounded,
+                      color: const Color(0xFFFFD700),
+                      size: avatarSize * 0.5,
+                    ),
+                    SizedBox(height: pad * 0.3),
+                    // Avatar
+                    Container(
+                      width: avatarSize,
+                      height: avatarSize,
+                      decoration: BoxDecoration(
+                        color: avatar.color.withOpacity(0.15),
+                        shape: BoxShape.circle,
+                        border: Border.all(color: avatar.color, width: 4),
+                        boxShadow: [
+                          BoxShadow(
+                            color: avatar.color.withOpacity(0.4),
+                            blurRadius: 20,
+                            offset: const Offset(0, 8),
+                          ),
+                        ],
+                      ),
+                      child: Center(
+                        child: Icon(avatar.icon, color: avatar.color, size: avatarSize * 0.55),
+                      ),
+                    ),
+                    SizedBox(height: pad * 0.5),
+                    // 1. Platz Badge
+                    Container(
+                      padding: EdgeInsets.symmetric(horizontal: pad * 0.7, vertical: pad * 0.25),
+                      decoration: BoxDecoration(
+                        gradient: const LinearGradient(colors: [Color(0xFFFFD700), Color(0xFFFFA500)]),
+                        borderRadius: BorderRadius.circular(20),
+                        boxShadow: [
+                          BoxShadow(
+                            color: const Color(0xFFFFD700).withOpacity(0.4),
+                            blurRadius: 8,
+                            offset: const Offset(0, 2),
+                          ),
+                        ],
+                      ),
+                      child: Text(
+                        '🏆 1. Platz',
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: nameSize * 0.45,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
+                    SizedBox(height: pad * 0.3),
+                    // Name
+                    Text(
+                      name,
+                      style: TextStyle(
+                        color: Brand.textDark,
+                        fontSize: nameSize,
+                        fontWeight: FontWeight.w900,
+                        letterSpacing: -0.5,
+                      ),
+                      textAlign: TextAlign.center,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    SizedBox(height: pad * 0.4),
+                    // Average
+                    Container(
+                      padding: EdgeInsets.symmetric(horizontal: pad * 0.8, vertical: pad * 0.4),
+                      decoration: BoxDecoration(
+                        color: Colors.white.withOpacity(0.7),
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(color: Brand.primary.withOpacity(0.3), width: 2),
                       ),
                       child: Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
+                        mainAxisSize: MainAxisSize.min,
                         children: [
-                          Icon(Icons.home, size: isSmallScreen ? 18 : 20),
-                          const SizedBox(width: 8),
                           Text(
-                            'Menü',
+                            'Ø',
                             style: TextStyle(
-                              fontSize: buttonSize,
+                              color: Brand.primary,
+                              fontSize: avgSize * 0.45,
                               fontWeight: FontWeight.w700,
-                              letterSpacing: 0.3,
+                            ),
+                          ),
+                          SizedBox(width: pad * 0.25),
+                          Text(
+                            avg.toStringAsFixed(1),
+                            style: TextStyle(
+                              color: Brand.primary,
+                              fontSize: avgSize,
+                              fontWeight: FontWeight.w900,
                             ),
                           ),
                         ],
                       ),
                     ),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: SizedBox(
-                    height: isSmallScreen ? 50 : 56,
-                    child: Container(
-                      decoration: BoxDecoration(
-                        gradient: const LinearGradient(
-                          colors: [Brand.primary, Brand.primaryLight],
-                        ),
-                        borderRadius: BorderRadius.circular(14),
-                      ),
-                      child: ElevatedButton(
-                        onPressed: () => Navigator.of(context)
-                            .pushNamedAndRemoveUntil('/', (r) => false),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: Colors.transparent,
-                          shadowColor: Colors.transparent,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(14),
-                          ),
-                        ),
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Icon(
-                              Icons.play_arrow_rounded,
-                              color: Colors.white,
-                              size: isSmallScreen ? 20 : 24,
-                            ),
-                            const SizedBox(width: 6),
-                            Text(
-                              'Neues Spiel',
-                              style: TextStyle(
-                                color: Colors.white,
-                                fontSize: buttonSize,
-                                fontWeight: FontWeight.w700,
-                                letterSpacing: 0.3,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildNavigationDrawer(BuildContext context, bool isSmallScreen) {
-    return Drawer(
-      backgroundColor: Brand.cardBg,
-      child: SafeArea(
-        child: Column(
-          children: [
-            // Header mit Logo
-            Container(
-              padding: EdgeInsets.all(isSmallScreen ? 16 : 24),
-              child: Column(
-                children: [
-                  Image.asset(
-                    'assets/images/logo.png',
-                    height: isSmallScreen ? 50 : 60,
-                    fit: BoxFit.contain,
-                  ),
-                  SizedBox(height: isSmallScreen ? 8 : 12),
-                  Text(
-                    'ScoreVision',
-                    style: TextStyle(
-                      fontSize: isSmallScreen ? 18 : 20,
-                      fontWeight: FontWeight.w800,
-                      color: Brand.textDark,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const Divider(height: 1),
-
-            // Navigation Items
-            ListTile(
-              leading: Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: Brand.primary.withOpacity(0.1),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Icon(
-                  Icons.home_rounded,
-                  color: Brand.primary,
-                  size: isSmallScreen ? 20 : 22,
-                ),
-              ),
-              title: Text(
-                'Start',
-                style: TextStyle(
-                  fontWeight: FontWeight.w600,
-                  fontSize: isSmallScreen ? 14 : 16,
-                ),
-              ),
-              onTap: () {
-                Navigator.pop(context);
-                Navigator.pushNamed(context, '/start');
-              },
-            ),
-            ListTile(
-              leading: Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: Brand.secondary.withOpacity(0.1),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Icon(
-                  Icons.play_arrow_rounded,
-                  color: Brand.secondary,
-                  size: isSmallScreen ? 20 : 22,
-                ),
-              ),
-              title: Text(
-                'Neues Spiel',
-                style: TextStyle(
-                  fontWeight: FontWeight.w600,
-                  fontSize: isSmallScreen ? 14 : 16,
-                ),
-              ),
-              onTap: () {
-                Navigator.pop(context);
-                Navigator.of(context).pushNamedAndRemoveUntil('/', (r) => false);
-              },
-            ),
-            ListTile(
-              leading: Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: Brand.accent.withOpacity(0.1),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Icon(
-                  Icons.insights_rounded,
-                  color: Brand.accent,
-                  size: isSmallScreen ? 20 : 22,
-                ),
-              ),
-              title: Text(
-                'Statistiken',
-                style: TextStyle(
-                  fontWeight: FontWeight.w600,
-                  fontSize: isSmallScreen ? 14 : 16,
-                ),
-              ),
-              onTap: () {
-                Navigator.pop(context);
-                Navigator.pushNamed(context, '/stats');
-              },
-            ),
-            const Spacer(),
-
-            // Footer
-            Padding(
-              padding: EdgeInsets.all(isSmallScreen ? 16 : 20),
-              child: Text(
-                '© ScoreVision – v1.0',
-                style: TextStyle(
-                  color: Brand.textLight,
-                  fontSize: isSmallScreen ? 10 : 11,
+                  ],
                 ),
               ),
             ),
@@ -367,154 +731,423 @@ class GameOverScreen extends StatelessWidget {
   }
 }
 
-// ---------------------------
-// Platzierungs-Card
-// ---------------------------
-class _PlacementCard extends StatelessWidget {
-  final int rank;
-  final String name;
-  final double average;
-  final double cardPadding;
-  final double nameSize;
-  final double avgSize;
-  final double rankSize;
-  final bool isSmallScreen;
+// ============ STATS BAR (ohne Dauer) ============
+class _StatsBar extends StatelessWidget {
+  final List<int> top3Throws;
+  final double bestAverage;
+  final double iconSize;
+  final double labelSize;
+  final double valueSize;
+  final double pad;
+  final double gap;
+  final double radius;
+  final bool isVertical;
 
-  const _PlacementCard({
-    required this.rank,
-    required this.name,
-    required this.average,
-    required this.cardPadding,
-    required this.nameSize,
-    required this.avgSize,
-    required this.rankSize,
-    required this.isSmallScreen,
+  const _StatsBar({
+    required this.top3Throws,
+    required this.bestAverage,
+    required this.iconSize,
+    required this.labelSize,
+    required this.valueSize,
+    required this.pad,
+    required this.gap,
+    required this.radius,
+    required this.isVertical,
   });
 
-  Color _medalColor(int r) {
-    switch (r) {
-      case 1:
-        return const Color(0xFFFFD700); // Gold
-      case 2:
-        return const Color(0xFFC0C0C0); // Silber
-      case 3:
-        return const Color(0xFFCD7F32); // Bronze
-      default:
-        return Brand.primary; // Lila
+  @override
+  Widget build(BuildContext context) {
+    final chips = [
+      _StatChipData(Icons.stars_rounded, 'Top Würfe', _formatTop3(), Brand.accent),
+      _StatChipData(Icons.trending_up_rounded, 'Bester Ø', bestAverage.toStringAsFixed(1), Brand.secondary),
+    ];
+
+    if (isVertical) {
+      return Container(
+        padding: EdgeInsets.all(pad * 0.6),
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [Brand.primary.withOpacity(0.08), Brand.primaryLight.withOpacity(0.04)],
+          ),
+          borderRadius: BorderRadius.circular(radius),
+          border: Border.all(color: Brand.primary.withOpacity(0.15), width: 1.5),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: chips.map((chip) => Padding(
+            padding: EdgeInsets.symmetric(vertical: gap * 0.2),
+            child: _StatChip(
+              icon: chip.icon,
+              label: chip.label,
+              value: chip.value,
+              color: chip.color,
+              iconSize: iconSize,
+              labelSize: labelSize,
+              valueSize: valueSize,
+              pad: pad,
+            ),
+          )).toList(),
+        ),
+      );
     }
+
+    return Container(
+      padding: EdgeInsets.all(pad * 0.5),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [Brand.primary.withOpacity(0.08), Brand.primaryLight.withOpacity(0.04)],
+        ),
+        borderRadius: BorderRadius.circular(radius),
+        border: Border.all(color: Brand.primary.withOpacity(0.15), width: 1.5),
+      ),
+      child: Row(
+        children: chips.map((chip) => Expanded(
+          child: Padding(
+            padding: EdgeInsets.symmetric(horizontal: gap * 0.2),
+            child: _StatChip(
+              icon: chip.icon,
+              label: chip.label,
+              value: chip.value,
+              color: chip.color,
+              iconSize: iconSize,
+              labelSize: labelSize,
+              valueSize: valueSize,
+              pad: pad,
+            ),
+          ),
+        )).toList(),
+      ),
+    );
   }
 
-  String _placementText(int r) {
-    switch (r) {
-      case 1:
-        return '1. Platz';
-      case 2:
-        return '2. Platz';
-      case 3:
-        return '3. Platz';
-      default:
-        return '$r. Platz';
-    }
+  String _formatTop3() {
+    if (top3Throws.isEmpty) return '—';
+    return top3Throws.take(3).map((v) => _formatDart(v)).join(', ');
   }
+
+  static String _formatDart(int value) {
+    if (value == 0) return '0';
+    if (value == 50) return '50';
+    if (value == 25) return '25';
+    if (value % 3 == 0 && value <= 60) return 'T${value ~/ 3}';
+    if (value % 2 == 0 && value <= 40) return 'D${value ~/ 2}';
+    return 'S$value';
+  }
+}
+
+class _StatChipData {
+  final IconData icon;
+  final String label;
+  final String value;
+  final Color color;
+  const _StatChipData(this.icon, this.label, this.value, this.color);
+}
+
+class _StatChip extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final String value;
+  final Color color;
+  final double iconSize;
+  final double labelSize;
+  final double valueSize;
+  final double pad;
+
+  const _StatChip({
+    required this.icon,
+    required this.label,
+    required this.value,
+    required this.color,
+    required this.iconSize,
+    required this.labelSize,
+    required this.valueSize,
+    required this.pad,
+  });
 
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: EdgeInsets.all(cardPadding),
+      padding: EdgeInsets.symmetric(horizontal: pad * 0.5, vertical: pad * 0.4),
       decoration: BoxDecoration(
-        color: Brand.cardBg,
-        borderRadius: BorderRadius.circular(isSmallScreen ? 14 : 18),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.06),
-            blurRadius: 16,
-            offset: const Offset(0, 6),
-          ),
-        ],
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: color.withOpacity(0.2), width: 1.5),
       ),
       child: Row(
         children: [
-          // Platzierungs-Badge
           Container(
-            width: isSmallScreen ? 50 : 60,
-            height: isSmallScreen ? 50 : 60,
+            padding: EdgeInsets.all(pad * 0.25),
             decoration: BoxDecoration(
-              color: _medalColor(rank),
-              shape: BoxShape.circle,
+              color: color.withOpacity(0.12),
+              borderRadius: BorderRadius.circular(8),
             ),
-            child: Center(
-              child: Text(
-                '$rank',
-                style: TextStyle(
-                  color: rank <= 3 ? Colors.black : Colors.white,
-                  fontWeight: FontWeight.w900,
-                  fontSize: rankSize,
-                ),
-              ),
-            ),
+            child: Icon(icon, color: color, size: iconSize),
           ),
-          SizedBox(width: isSmallScreen ? 14 : 16),
-
-          // Name und Platz
+          SizedBox(width: pad * 0.4),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
               children: [
+                Text(label, style: TextStyle(color: Brand.textMedium, fontSize: labelSize, fontWeight: FontWeight.w600)),
                 Text(
-                  _placementText(rank),
-                  style: TextStyle(
-                    color: Brand.textMedium,
-                    fontSize: avgSize - 3,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  name,
-                  style: TextStyle(
-                    color: Brand.textDark,
-                    fontSize: nameSize,
-                    fontWeight: FontWeight.w800,
-                  ),
+                  value,
+                  style: TextStyle(color: Brand.textDark, fontSize: valueSize, fontWeight: FontWeight.w800),
+                  maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
               ],
             ),
           ),
+        ],
+      ),
+    );
+  }
+}
 
+// ============ OTHER PLAYERS LIST ============
+class _OtherPlayersList extends StatelessWidget {
+  final List<Map<String, dynamic>> players;
+  final double avatarSize;
+  final double nameSize;
+  final double avgSize;
+  final double pad;
+  final double gap;
+  final double radius;
+  final double labelSize;
+
+  const _OtherPlayersList({
+    required this.players,
+    required this.avatarSize,
+    required this.nameSize,
+    required this.avgSize,
+    required this.pad,
+    required this.gap,
+    required this.radius,
+    required this.labelSize,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    if (players.isEmpty) {
+      return const SizedBox.shrink();
+    }
+
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white.withOpacity(0.7),
+        borderRadius: BorderRadius.circular(radius),
+        border: Border.all(color: Colors.white, width: 1.5),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: EdgeInsets.fromLTRB(pad, pad * 0.6, pad, pad * 0.3),
+            child: Text(
+              'Weitere Spieler',
+              style: TextStyle(
+                color: Brand.textMedium,
+                fontSize: labelSize * 0.9,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+          Expanded(
+            child: ListView.separated(
+              padding: EdgeInsets.fromLTRB(pad * 0.5, 0, pad * 0.5, pad * 0.5),
+              itemCount: players.length,
+              separatorBuilder: (_, __) => SizedBox(height: gap * 0.3),
+              itemBuilder: (context, index) {
+                final player = players[index];
+                final rank = index + 2;
+                return _PlayerRow(
+                  player: player,
+                  rank: rank,
+                  avatarSize: avatarSize,
+                  nameSize: nameSize,
+                  avgSize: avgSize,
+                  pad: pad,
+                  radius: radius,
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _PlayerRow extends StatelessWidget {
+  final Map<String, dynamic> player;
+  final int rank;
+  final double avatarSize;
+  final double nameSize;
+  final double avgSize;
+  final double pad;
+  final double radius;
+
+  const _PlayerRow({
+    required this.player,
+    required this.rank,
+    required this.avatarSize,
+    required this.nameSize,
+    required this.avgSize,
+    required this.pad,
+    required this.radius,
+  });
+
+  Color _getMedalColor() {
+    switch (rank) {
+      case 2:
+        return const Color(0xFFC0C0C0); // Silver
+      case 3:
+        return const Color(0xFFCD7F32); // Bronze
+      default:
+        return Brand.primary;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final name = (player['name'] as String?) ?? 'Spieler';
+    final avg = ((player['avg'] ?? 0.0) as num).toDouble();
+    final avatarIndex = (player['avatarIndex'] as int?) ?? 0;
+    final avatar = AvatarData.avatars[avatarIndex.clamp(0, AvatarData.avatars.length - 1)];
+    final medalColor = _getMedalColor();
+
+    return Container(
+      padding: EdgeInsets.all(pad * 0.4),
+      decoration: BoxDecoration(
+        color: Brand.bg,
+        borderRadius: BorderRadius.circular(radius * 0.6),
+        border: Border.all(color: medalColor.withOpacity(0.3), width: 1.5),
+      ),
+      child: Row(
+        children: [
+          // Rank Badge
+          Container(
+            width: avatarSize * 0.65,
+            height: avatarSize * 0.65,
+            decoration: BoxDecoration(
+              color: medalColor,
+              shape: BoxShape.circle,
+              boxShadow: [
+                BoxShadow(
+                  color: medalColor.withOpacity(0.4),
+                  blurRadius: 6,
+                  offset: const Offset(0, 2),
+                ),
+              ],
+            ),
+            child: Center(
+              child: Text(
+                '$rank',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: nameSize * 0.85,
+                  fontWeight: FontWeight.w900,
+                ),
+              ),
+            ),
+          ),
+          SizedBox(width: pad * 0.4),
+          // Avatar
+          Container(
+            width: avatarSize,
+            height: avatarSize,
+            decoration: BoxDecoration(
+              color: avatar.color.withOpacity(0.12),
+              borderRadius: BorderRadius.circular(avatarSize * 0.3),
+              border: Border.all(color: avatar.color.withOpacity(0.5), width: 2),
+            ),
+            child: Center(
+              child: Icon(avatar.icon, color: avatar.color, size: avatarSize * 0.55),
+            ),
+          ),
+          SizedBox(width: pad * 0.4),
+          // Name
+          Expanded(
+            child: Text(
+              name,
+              style: TextStyle(
+                color: Brand.textDark,
+                fontSize: nameSize,
+                fontWeight: FontWeight.w700,
+              ),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
           // Average
           Container(
-            padding: EdgeInsets.symmetric(
-              horizontal: isSmallScreen ? 12 : 14,
-              vertical: isSmallScreen ? 8 : 10,
-            ),
+            padding: EdgeInsets.symmetric(horizontal: pad * 0.4, vertical: pad * 0.25),
             decoration: BoxDecoration(
-              color: Brand.primary.withOpacity(0.08),
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: Brand.primary, width: 1.5),
+              color: Brand.primary.withOpacity(0.1),
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(color: Brand.primary.withOpacity(0.3), width: 1.5),
             ),
-            child: Column(
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
               children: [
                 Text(
-                  'Ø',
+                  'Ø ',
                   style: TextStyle(
                     color: Brand.primary,
-                    fontSize: avgSize - 5,
-                    fontWeight: FontWeight.w700,
+                    fontSize: avgSize * 0.55,
+                    fontWeight: FontWeight.w600,
                   ),
                 ),
                 Text(
-                  average.toStringAsFixed(1),
+                  avg.toStringAsFixed(1),
                   style: TextStyle(
                     color: Brand.primary,
-                    fontWeight: FontWeight.w900,
                     fontSize: avgSize,
+                    fontWeight: FontWeight.w800,
                   ),
                 ),
               ],
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+// ============ EMPTY STATE ============
+class _EmptyState extends StatelessWidget {
+  final double radius;
+  const _EmptyState({required this.radius});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white.withOpacity(0.5),
+        borderRadius: BorderRadius.circular(radius),
+      ),
+      child: Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.search_off_rounded, size: 48, color: Brand.textLight),
+            const SizedBox(height: 16),
+            Text(
+              'Keine Ergebnisse',
+              style: TextStyle(
+                color: Brand.textMedium,
+                fontSize: 16,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

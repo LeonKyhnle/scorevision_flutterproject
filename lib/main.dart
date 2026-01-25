@@ -4,11 +4,9 @@ import 'package:provider/provider.dart';
 // Screens
 import 'screens/start_screen.dart';
 import 'screens/players_screen.dart';
-import 'screens/menu_screen.dart';
 import 'screens/stats_screen.dart';
 import 'screens/game_screen.dart';
 import 'screens/game_over_screen.dart';
-import 'screens/settings_screen.dart';
 
 // Models
 import 'screens/models.dart';
@@ -16,15 +14,20 @@ import 'screens/models.dart';
 // Comm-Clients
 import 'services/pi_client_base.dart';
 import 'services/fake_pi_client.dart';
+import 'services/websocket_pi_client.dart';
+import 'services/hybrid_pi_client.dart';  // NEU
+import 'services/sync_navigator_observer.dart';
 
 // Settings & Theme
 import 'services/settings_service.dart';
 import 'theme/app_themes.dart';
 
+// Globaler WebSocket Client für Screen-Sync
+WebSocketPiClient? globalWsClient;
+
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
-  // Initialisiere Settings Service (lädt gespeicherte Einstellungen)
   final settingsService = SettingsService();
 
   runApp(
@@ -35,22 +38,101 @@ void main() async {
   );
 }
 
-class MyApp extends StatelessWidget {
+class MyApp extends StatefulWidget {
   const MyApp({super.key});
 
-  /// Toggle: Fake (lokal testen) vs. echter Pi-WebSocket
-  /// Für Entwicklung: true (Fake-Client simuliert alles)
-  /// Für Production: false (echter Pi mit WebSocket)
-  static const bool useFake = true;  // ✅ Für Entwicklung
+  // ============ CLIENT-MODUS ============
+  //
+  // useFake = true:  Komplett lokal, kein WebSocket (FakePiClient)
+  // useFake = false + useSimulation = true:  WebSocket + simulierte Würfe (HybridPiClient)
+  // useFake = false + useSimulation = false: Echter Pi-Modus (WebSocketPiClient)
+  //
+  static const bool useFake = true;           // Lokal ohne WebSocket
+  static const bool useSimulation = true;      // Simulierte Würfe (nur wenn useFake = false)
+
+  @override
+  State<MyApp> createState() => _MyAppState();
+}
+
+class _MyAppState extends State<MyApp> {
+  final GlobalKey<NavigatorState> _navigatorKey = GlobalKey<NavigatorState>();
+
+  @override
+  void initState() {
+    super.initState();
+    _initWebSocket();
+  }
+
+  void _initWebSocket() {
+    // WebSocket nur initialisieren wenn nicht im Fake-Modus
+    if (!MyApp.useFake) {
+      globalWsClient = WebSocketPiClient();
+      globalWsClient!.connect();
+
+      // Screen-Sync: Wenn Server neue Route schickt -> navigieren
+      globalWsClient!.onScreenSync = (route, args) {
+        print('[Main] Screen sync empfangen: $route');
+
+        // Bei /game: Args müssen in richtige Objekte konvertiert werden
+        if (route == '/game' && args != null) {
+          try {
+            final settingsMap = args['settings'] as Map<String, dynamic>?;
+            final playersJson = args['players'] as List<dynamic>?;
+
+            if (settingsMap == null || playersJson == null) {
+              print('[Main] /game sync: settings oder players fehlen');
+              return;
+            }
+
+            final settings = GameSettings(
+              points: settingsMap['startingScore'] ?? settingsMap['points'] ?? 501,
+              checkout: settingsMap['checkout'] ?? 'Double Out',
+              bestOfSets: settingsMap['bestOfSets'] ?? 1,
+              legsPerSet: settingsMap['legsPerSet'] ?? 3,
+            );
+
+            final players = playersJson.map((p) {
+              final playerMap = p as Map<String, dynamic>;
+              return PlayerModel(
+                id: playerMap['id']?.toString() ?? '',
+                name: playerMap['name']?.toString() ?? '',
+                avatarIndex: playerMap['avatar_index'] ?? playerMap['avatarIndex'],
+              );
+            }).toList();
+
+            print('[Main] /game sync: ${players.length} Spieler, ${settings.points} Start');
+
+            _navigatorKey.currentState?.pushReplacementNamed(
+              route,
+              arguments: {'settings': settings, 'players': players},
+            );
+          } catch (e) {
+            print('[Main] Fehler beim /game sync: $e');
+          }
+        } else {
+          _navigatorKey.currentState?.pushReplacementNamed(route, arguments: args);
+        }
+      };
+    }
+  }
 
   PiClientBase _createClient() {
-    if (useFake) {
-      return FakePiClient();  // Simuliert automatisch Würfe
+    // Modus 1: Komplett lokal (FakePiClient)
+    if (MyApp.useFake) {
+      return FakePiClient();
     }
-    // Für später mit echtem Pi:
-    // return WebSocketPiClient(Uri.parse('ws://192.168.1.XXX:8765'));
-    throw UnimplementedError('WebSocket-Client für Production noch nicht konfiguriert');
+
+    // Modus 2: WebSocket + Simulation (HybridPiClient)
+    if (MyApp.useSimulation) {
+      return HybridPiClient(globalWsClient!);
+    }
+
+    // Modus 3: Echter Pi (WebSocketPiClient)
+    return globalWsClient!;
   }
+
+  /// Prüft ob Debug-Controls (Taste M, etc.) angezeigt werden sollen
+  bool get _showDebugControls => MyApp.useFake || MyApp.useSimulation;
 
   @override
   Widget build(BuildContext context) {
@@ -59,52 +141,58 @@ class MyApp extends StatelessWidget {
     return MaterialApp(
       title: 'ScoreVision',
       debugShowCheckedModeBanner: false,
+      navigatorKey: _navigatorKey,
 
-      // Theme Setup - reagiert automatisch auf Theme-Änderungen
+      // Navigator Observer für automatische Sync (nur bei WebSocket)
+      navigatorObservers: [
+        if (!MyApp.useFake && globalWsClient != null)
+          SyncNavigatorObserver(globalWsClient!),
+      ],
+
       theme: AppThemes.lightTheme,
       darkTheme: AppThemes.darkTheme,
       themeMode: settings.themeMode,
 
       initialRoute: '/start',
 
-      // Statische Routen
       routes: {
         '/start': (ctx) => const StartScreen(),
-        '/': (ctx) => const PlayersScreen(),
-        '/menu': (ctx) => const MenuScreen(),
+        '/players': (ctx) => const PlayersScreen(),
         '/stats': (ctx) => const StatsScreen(),
         '/gameover': (ctx) => const GameOverScreen(),
-        '/settings': (ctx) => const SettingsScreen(), // ✨ Neue Settings Route
       },
 
-      // Dynamisch: /game bekommt settings + players + client
-      onGenerateRoute: (RouteSettings settings) {
-        if (settings.name == '/game') {
-          final args = settings.arguments as Map<String, dynamic>?;
+      onGenerateRoute: (RouteSettings routeSettings) {
+        if (routeSettings.name == '/game') {
+          final args = routeSettings.arguments as Map<String, dynamic>?;
 
           if (args == null ||
               !args.containsKey('settings') ||
               !args.containsKey('players')) {
+            print('[Main] /game Route: args fehlen, zurück zu /players');
             return MaterialPageRoute(builder: (_) => const PlayersScreen());
           }
 
           final gameSettings = args['settings'] as GameSettings;
           final players = args['players'] as List<PlayerModel>;
 
-          final client = _createClient(); // Fake-Client für Entwicklung
+          final client = _createClient();
 
           return MaterialPageRoute(
+            settings: routeSettings,
             builder: (_) => GameScreen(
               settings: gameSettings,
               players: players,
               client: client,
-              showDebugControls: useFake, // Debug-Controls nur im Fake-Modus
+              showDebugControls: _showDebugControls,
             ),
           );
         }
 
-        // Unbekannte Route -> Start
-        return MaterialPageRoute(builder: (_) => const StartScreen());
+        return MaterialPageRoute(
+          settings: routeSettings,
+          builder: (_) => const StartScreen(),
+        );
       },
     );
   }
