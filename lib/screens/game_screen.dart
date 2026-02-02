@@ -10,15 +10,11 @@ import '../widgets/app_menu.dart';  // NEU: Zentrales Menü
 import 'models.dart';
 
 class Brand {
-  static const bg = Color(0xFFF5F7FA);
+  // Statische Akzentfarben - bleiben in beiden Modi gleich
   static const primary = Color(0xFF6366F1);
   static const primaryLight = Color(0xFF818CF8);
   static const secondary = Color(0xFF10B981);
   static const accent = Color(0xFFF59E0B);
-  static const cardBg = Colors.white;
-  static const textDark = Color(0xFF1F2937);
-  static const textMedium = Color(0xFF6B7280);
-  static const textLight = Color(0xFF9CA3AF);
 }
 
 /// ---------------------------
@@ -244,11 +240,14 @@ class _GameScreenState extends State<GameScreen> {
 
   void _showLegWonDialog(String playerId, int legsWon, int legsNeeded) {
     final playerName = _getPlayerName(playerId);
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+
     showDialog(
       context: context,
       barrierDismissible: false,
       builder: (context) => Dialog(
-        backgroundColor: Brand.cardBg,
+        backgroundColor: theme.cardColor,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         child: Padding(
           padding: const EdgeInsets.all(32),
@@ -264,24 +263,27 @@ class _GameScreenState extends State<GameScreen> {
                 child: const Icon(Icons.emoji_events, size: 60, color: Colors.white),
               ),
               const SizedBox(height: 24),
-              Text('Leg gewonnen!', style: TextStyle(color: Brand.textDark, fontSize: 28, fontWeight: FontWeight.w900)),
+              Text('Leg gewonnen!', style: TextStyle(color: theme.colorScheme.onSurface, fontSize: 28, fontWeight: FontWeight.w900)),
               const SizedBox(height: 12),
               Text(playerName, style: TextStyle(color: Brand.primary, fontSize: 24, fontWeight: FontWeight.w800)),
               const SizedBox(height: 20),
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-                decoration: BoxDecoration(color: Brand.bg, borderRadius: BorderRadius.circular(12)),
+                decoration: BoxDecoration(
+                  color: isDark ? Colors.white.withOpacity(0.1) : const Color(0xFFF5F7FA),
+                  borderRadius: BorderRadius.circular(12),
+                ),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Icon(Icons.sports_score, color: Brand.primary, size: 24),
                     const SizedBox(width: 8),
-                    Text('Legs: $legsWon / $legsNeeded', style: TextStyle(color: Brand.textDark, fontSize: 20, fontWeight: FontWeight.w700)),
+                    Text('Legs: $legsWon / $legsNeeded', style: TextStyle(color: theme.colorScheme.onSurface, fontSize: 20, fontWeight: FontWeight.w700)),
                   ],
                 ),
               ),
               const SizedBox(height: 24),
-              Text('Nächstes Leg startet...', style: TextStyle(color: Brand.textMedium, fontSize: 14, fontWeight: FontWeight.w600)),
+              Text('Nächstes Leg startet...', style: TextStyle(color: theme.colorScheme.onSurface.withOpacity(0.6), fontSize: 14, fontWeight: FontWeight.w600)),
             ],
           ),
         ),
@@ -297,11 +299,14 @@ class _GameScreenState extends State<GameScreen> {
 
   void _showSetWonDialog(String playerId, int setsWon, int setsNeeded) {
     final playerName = _getPlayerName(playerId);
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+
     showDialog(
       context: context,
       barrierDismissible: false,
       builder: (context) => Dialog(
-        backgroundColor: Brand.cardBg,
+        backgroundColor: theme.cardColor,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         child: Padding(
           padding: const EdgeInsets.all(32),
@@ -317,24 +322,27 @@ class _GameScreenState extends State<GameScreen> {
                 child: const Icon(Icons.emoji_events, size: 60, color: Colors.white),
               ),
               const SizedBox(height: 24),
-              Text('Set gewonnen!', style: TextStyle(color: Brand.textDark, fontSize: 28, fontWeight: FontWeight.w900)),
+              Text('Set gewonnen!', style: TextStyle(color: theme.colorScheme.onSurface, fontSize: 28, fontWeight: FontWeight.w900)),
               const SizedBox(height: 12),
               Text(playerName, style: TextStyle(color: Brand.primary, fontSize: 24, fontWeight: FontWeight.w800)),
               const SizedBox(height: 20),
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-                decoration: BoxDecoration(color: Brand.bg, borderRadius: BorderRadius.circular(12)),
+                decoration: BoxDecoration(
+                  color: isDark ? Colors.white.withOpacity(0.1) : const Color(0xFFF5F7FA),
+                  borderRadius: BorderRadius.circular(12),
+                ),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Icon(Icons.emoji_events, color: Brand.accent, size: 24),
                     const SizedBox(width: 8),
-                    Text('Sets: $setsWon / $setsNeeded', style: TextStyle(color: Brand.textDark, fontSize: 20, fontWeight: FontWeight.w700)),
+                    Text('Sets: $setsWon / $setsNeeded', style: TextStyle(color: theme.colorScheme.onSurface, fontSize: 20, fontWeight: FontWeight.w700)),
                   ],
                 ),
               ),
               const SizedBox(height: 24),
-              Text('Nächstes Set startet...', style: TextStyle(color: Brand.textMedium, fontSize: 14, fontWeight: FontWeight.w600)),
+              Text('Nächstes Set startet...', style: TextStyle(color: theme.colorScheme.onSurface.withOpacity(0.6), fontSize: 14, fontWeight: FontWeight.w600)),
             ],
           ),
         ),
@@ -349,11 +357,13 @@ class _GameScreenState extends State<GameScreen> {
   }
 
   void _showBustDialog(String playerName) {
+    final theme = Theme.of(context);
+
     showDialog(
       context: context,
       barrierDismissible: false,
       builder: (context) => Dialog(
-        backgroundColor: Brand.cardBg,
+        backgroundColor: theme.cardColor,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         child: Padding(
           padding: const EdgeInsets.all(32),
@@ -371,7 +381,7 @@ class _GameScreenState extends State<GameScreen> {
               const SizedBox(height: 24),
               Text('ÜBERWORFEN!', style: TextStyle(color: Colors.red.shade700, fontSize: 28, fontWeight: FontWeight.w900)),
               const SizedBox(height: 12),
-              Text(playerName, style: TextStyle(color: Brand.textDark, fontSize: 24, fontWeight: FontWeight.w800)),
+              Text(playerName, style: TextStyle(color: theme.colorScheme.onSurface, fontSize: 24, fontWeight: FontWeight.w800)),
               const SizedBox(height: 20),
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
@@ -417,6 +427,7 @@ class _GameScreenState extends State<GameScreen> {
   }
 
   Future<bool> _showExitWarning(double s) async {
+    final theme = Theme.of(context);
     final pad = (20 * s).clamp(14.0, 28.0);
     final titleSize = (20 * s).clamp(16.0, 26.0);
     final bodySize = (15 * s).clamp(12.0, 20.0);
@@ -426,7 +437,7 @@ class _GameScreenState extends State<GameScreen> {
     final result = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        backgroundColor: Brand.cardBg,
+        backgroundColor: theme.cardColor,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(radius)),
         title: Row(
           children: [
@@ -436,17 +447,17 @@ class _GameScreenState extends State<GameScreen> {
               child: Icon(Icons.warning_rounded, color: Colors.red, size: iconSize),
             ),
             SizedBox(width: pad * 0.6),
-            Text('Spiel beenden?', style: TextStyle(color: Brand.textDark, fontSize: titleSize, fontWeight: FontWeight.w800)),
+            Text('Spiel beenden?', style: TextStyle(color: theme.colorScheme.onSurface, fontSize: titleSize, fontWeight: FontWeight.w800)),
           ],
         ),
         content: Text(
           'Möchtest du das laufende Spiel wirklich beenden? Alle Fortschritte gehen verloren.',
-          style: TextStyle(color: Brand.textMedium, fontSize: bodySize, height: 1.5),
+          style: TextStyle(color: theme.colorScheme.onSurface.withOpacity(0.6), fontSize: bodySize, height: 1.5),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
-            child: Text('Abbrechen', style: TextStyle(color: Brand.textMedium, fontWeight: FontWeight.w600, fontSize: bodySize)),
+            child: Text('Abbrechen', style: TextStyle(color: theme.colorScheme.onSurface.withOpacity(0.6), fontWeight: FontWeight.w600, fontSize: bodySize)),
           ),
           ElevatedButton(
             onPressed: () => Navigator.pop(context, true),
@@ -493,6 +504,7 @@ class _GameScreenState extends State<GameScreen> {
   }
 
   void _showHelpDialog(BuildContext context, double s) {
+    final theme = Theme.of(context);
     final pad = (20 * s).clamp(14.0, 28.0);
     final titleSize = (22 * s).clamp(16.0, 28.0);
     final bodySize = (14 * s).clamp(11.0, 18.0);
@@ -502,7 +514,7 @@ class _GameScreenState extends State<GameScreen> {
     showDialog(
       context: context,
       builder: (context) => Dialog(
-        backgroundColor: Brand.cardBg,
+        backgroundColor: theme.cardColor,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(radius)),
         child: Container(
           constraints: BoxConstraints(maxWidth: 500, maxHeight: MediaQuery.of(context).size.height * 0.85),
@@ -533,13 +545,13 @@ class _GameScreenState extends State<GameScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      _buildHelpItem(Icons.visibility_rounded, 'Aktiver Spieler', 'Der aktive Spieler wird mit grünem Rahmen und "Am Wurf" Badge angezeigt.', iconSize, bodySize, pad),
+                      _buildHelpItem(Icons.visibility_rounded, 'Aktiver Spieler', 'Der aktive Spieler wird mit grünem Rahmen und "Am Wurf" Badge angezeigt.', iconSize, bodySize, pad, theme),
                       SizedBox(height: pad * 0.8),
-                      _buildHelpItem(Icons.track_changes_rounded, 'Würfe', 'Die letzten 3 Würfe werden unten als farbige Badges angezeigt. Klicke auf einen Wurf um ihn zu korrigieren.', iconSize, bodySize, pad),
+                      _buildHelpItem(Icons.track_changes_rounded, 'Würfe', 'Die letzten 3 Würfe werden unten als farbige Badges angezeigt. Klicke auf einen Wurf um ihn zu korrigieren.', iconSize, bodySize, pad, theme),
                       SizedBox(height: pad * 0.8),
-                      _buildHelpItem(Icons.swap_horiz_rounded, 'Spielerwechsel', widget.showDebugControls ? 'Drücke Taste "M" um zum nächsten Spieler zu wechseln.' : 'Nach 3 Würfen drücke den Taster am Gerät zum Wechseln.', iconSize, bodySize, pad),
+                      _buildHelpItem(Icons.swap_horiz_rounded, 'Spielerwechsel', widget.showDebugControls ? 'Drücke Taste "M" um zum nächsten Spieler zu wechseln.' : 'Nach 3 Würfen drücke den Taster am Gerät zum Wechseln.', iconSize, bodySize, pad, theme),
                       SizedBox(height: pad * 0.8),
-                      _buildHelpItem(Icons.emoji_events_rounded, 'Gewinner', 'Das Spiel endet automatisch wenn ein Spieler genau 0 Punkte erreicht.', iconSize, bodySize, pad),
+                      _buildHelpItem(Icons.emoji_events_rounded, 'Gewinner', 'Das Spiel endet automatisch wenn ein Spieler genau 0 Punkte erreicht.', iconSize, bodySize, pad, theme),
                     ],
                   ),
                 ),
@@ -551,7 +563,7 @@ class _GameScreenState extends State<GameScreen> {
     );
   }
 
-  Widget _buildHelpItem(IconData icon, String title, String text, double iconSize, double bodySize, double pad) {
+  Widget _buildHelpItem(IconData icon, String title, String text, double iconSize, double bodySize, double pad, ThemeData theme) {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -565,9 +577,9 @@ class _GameScreenState extends State<GameScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(title, style: TextStyle(color: Brand.textDark, fontSize: bodySize * 1.1, fontWeight: FontWeight.w700)),
+              Text(title, style: TextStyle(color: theme.colorScheme.onSurface, fontSize: bodySize * 1.1, fontWeight: FontWeight.w700)),
               SizedBox(height: 4),
-              Text(text, style: TextStyle(color: Brand.textMedium, fontSize: bodySize, height: 1.4)),
+              Text(text, style: TextStyle(color: theme.colorScheme.onSurface.withOpacity(0.6), fontSize: bodySize, height: 1.4)),
             ],
           ),
         ),
@@ -577,6 +589,8 @@ class _GameScreenState extends State<GameScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
     final mq = MediaQuery.of(context);
     final h = mq.size.height - mq.padding.top - mq.padding.bottom;
     final w = mq.size.width - mq.padding.left - mq.padding.right;
@@ -591,7 +605,7 @@ class _GameScreenState extends State<GameScreen> {
     // Bitte drehen Screen für Handy Querformat
     if (h < 250 || isPhoneLandscape) {
       return Scaffold(
-        backgroundColor: Brand.bg,
+        backgroundColor: theme.scaffoldBackgroundColor,
         body: SafeArea(
           child: Center(
             child: Column(
@@ -599,9 +613,9 @@ class _GameScreenState extends State<GameScreen> {
               children: [
                 Icon(Icons.screen_rotation_rounded, size: 48, color: Brand.primary),
                 const SizedBox(height: 16),
-                Text('Bitte drehen', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: Brand.textDark)),
+                Text('Bitte drehen', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: theme.colorScheme.onSurface)),
                 const SizedBox(height: 8),
-                Text('Für eine bessere Ansicht', style: TextStyle(fontSize: 14, color: Brand.textMedium)),
+                Text('Für eine bessere Ansicht', style: TextStyle(fontSize: 14, color: theme.colorScheme.onSurface.withOpacity(0.6))),
               ],
             ),
           ),
@@ -645,16 +659,18 @@ class _GameScreenState extends State<GameScreen> {
         : isDesktop
         ? (20 * s * desktopHeightScale).clamp(14.0, 28.0)
         : (20 * s).clamp(16.0, 28.0);
+    // GEÄNDERT: Average größer auf Desktop
     final avgSize = isPhone
         ? (22 * s).clamp(18.0, 28.0)
         : isTablet
         ? (24 * s).clamp(20.0, 32.0)
-        : (26 * s * desktopHeightScale).clamp(16.0, 34.0);
+        : (32 * s * desktopHeightScale).clamp(22.0, 42.0);  // Größer auf Desktop
+    // GEÄNDERT: Würfe kleiner
     final throwSize = isPhone
-        ? (16 * s).clamp(13.0, 20.0)
+        ? (14 * s).clamp(11.0, 17.0)
         : isDesktop
-        ? (14 * s * desktopHeightScale).clamp(10.0, 18.0)
-        : (14 * s).clamp(11.0, 18.0);
+        ? (12 * s * desktopHeightScale).clamp(9.0, 15.0)
+        : (12 * s).clamp(10.0, 15.0);
     final badgeSize = isPhone
         ? (13 * s).clamp(11.0, 16.0)
         : isDesktop
@@ -697,7 +713,7 @@ class _GameScreenState extends State<GameScreen> {
         autofocus: true,
         onKeyEvent: _handleKeyEvent,
         child: Scaffold(
-          backgroundColor: Brand.bg,
+          backgroundColor: theme.scaffoldBackgroundColor,
           resizeToAvoidBottomInset: false,
           body: SafeArea(
             child: Padding(
@@ -723,8 +739,8 @@ class _GameScreenState extends State<GameScreen> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              Text('Aktuelles Spiel', style: TextStyle(fontSize: titleSize, fontWeight: FontWeight.w800, color: Brand.textDark)),
-                              Text('Spiele mit deinen Freunden', style: TextStyle(fontSize: labelSize * 0.85, color: Brand.textMedium)),
+                              Text('Aktuelles Spiel', style: TextStyle(fontSize: titleSize, fontWeight: FontWeight.w800, color: theme.colorScheme.onSurface)),
+                              Text('Spiele mit deinen Freunden', style: TextStyle(fontSize: labelSize * 0.85, color: theme.colorScheme.onSurface.withOpacity(0.6))),
                             ],
                           ),
                         ),
@@ -734,11 +750,12 @@ class _GameScreenState extends State<GameScreen> {
                           child: Container(
                             padding: EdgeInsets.all(iconPad * 0.8),
                             decoration: BoxDecoration(
-                              color: Brand.cardBg,
+                              color: isDark ? const Color(0xFF2A3444) : theme.cardColor,
                               borderRadius: BorderRadius.circular(iconPad + 2),
-                              boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.08), blurRadius: 8, offset: const Offset(0, 2))],
+                              border: isDark ? Border.all(color: Colors.white.withOpacity(0.1), width: 1) : null,
+                              boxShadow: isDark ? [] : [BoxShadow(color: Colors.black.withOpacity(0.08), blurRadius: 8, offset: const Offset(0, 2))],
                             ),
-                            child: Icon(Icons.menu_rounded, color: Brand.textDark, size: iconSize),
+                            child: Icon(Icons.menu_rounded, color: theme.colorScheme.onSurface, size: iconSize),
                           ),
                         ),
                       ],
@@ -747,26 +764,22 @@ class _GameScreenState extends State<GameScreen> {
 
                   // ===== SETTINGS BAR =====
                   Container(
-                    padding: EdgeInsets.all(pad * 0.6),
+                    padding: EdgeInsets.all(pad * 0.5),
                     margin: EdgeInsets.only(bottom: gap),
                     decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                        colors: [Brand.primary.withOpacity(0.1), Brand.primaryLight.withOpacity(0.05)],
-                      ),
+                      color: isDark ? const Color(0xFF1E2433) : Colors.white.withOpacity(0.5),
                       borderRadius: BorderRadius.circular(radius),
-                      border: Border.all(color: Brand.primary.withOpacity(0.2), width: 2),
+                      border: Border.all(color: isDark ? Colors.white.withOpacity(0.08) : Colors.white.withOpacity(0.8), width: 1),
                     ),
                     child: Row(
                       children: [
-                        Expanded(child: _SettingChip(icon: Icons.flag_rounded, label: 'Score', value: '${widget.settings.points}', color: Brand.primary, iconSize: settingIconSize, labelSize: settingLabelSize, valueSize: settingValueSize, pad: pad)),
-                        SizedBox(width: gap * 0.5),
-                        Expanded(child: _SettingChip(icon: Icons.check_circle_outline, label: 'Checkout', value: widget.settings.checkout.replaceAll(' Out', ''), color: Brand.secondary, iconSize: settingIconSize, labelSize: settingLabelSize, valueSize: settingValueSize, pad: pad)),
-                        SizedBox(width: gap * 0.5),
-                        Expanded(child: _SettingChip(icon: Icons.emoji_events_outlined, label: 'Sets', value: 'Best-of ${widget.settings.bestOfSets}', color: Brand.accent, iconSize: settingIconSize, labelSize: settingLabelSize, valueSize: settingValueSize, pad: pad)),
-                        SizedBox(width: gap * 0.5),
-                        Expanded(child: _SettingChip(icon: Icons.sports_score_rounded, label: 'Legs', value: '${widget.settings.legsPerSet}', color: Color(0xFFEC4899), iconSize: settingIconSize, labelSize: settingLabelSize, valueSize: settingValueSize, pad: pad)),
+                        Expanded(child: _SettingChipColored(icon: Icons.flag_rounded, label: 'Score', value: '${widget.settings.points}', color: Brand.primary, iconSize: settingIconSize, labelSize: settingLabelSize, valueSize: settingValueSize, pad: pad)),
+                        SizedBox(width: gap * 0.4),
+                        Expanded(child: _SettingChipColored(icon: Icons.check_circle_outline, label: 'Checkout', value: widget.settings.checkout.replaceAll(' Out', ''), color: Brand.secondary, iconSize: settingIconSize, labelSize: settingLabelSize, valueSize: settingValueSize, pad: pad)),
+                        SizedBox(width: gap * 0.4),
+                        Expanded(child: _SettingChipColored(icon: Icons.emoji_events_outlined, label: 'Sets', value: 'Best-of ${widget.settings.bestOfSets}', color: Brand.accent, iconSize: settingIconSize, labelSize: settingLabelSize, valueSize: settingValueSize, pad: pad)),
+                        SizedBox(width: gap * 0.4),
+                        Expanded(child: _SettingChipColored(icon: Icons.sports_score_rounded, label: 'Legs', value: '${widget.settings.legsPerSet}', color: Color(0xFFEC4899), iconSize: settingIconSize, labelSize: settingLabelSize, valueSize: settingValueSize, pad: pad)),
                       ],
                     ),
                   ),
@@ -775,6 +788,7 @@ class _GameScreenState extends State<GameScreen> {
                   Expanded(
                     child: _buildPlayerCards(
                       isWide: isWide,
+                      isDesktop: isDesktop,
                       s: s,
                       pad: pad,
                       gap: gap,
@@ -797,6 +811,7 @@ class _GameScreenState extends State<GameScreen> {
 
   Widget _buildPlayerCards({
     required bool isWide,
+    required bool isDesktop,
     required double s,
     required double pad,
     required double gap,
@@ -823,6 +838,7 @@ class _GameScreenState extends State<GameScreen> {
         client: _pi,
         setsWon: _setsWon[p.id] ?? 0,
         legsWon: _legsWon[p.id] ?? 0,
+        isDesktop: isDesktop,
         s: s,
         pad: pad,
         radius: radius,
@@ -841,9 +857,9 @@ class _GameScreenState extends State<GameScreen> {
         return Row(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Expanded(child: _PlayerCard(playerId: widget.players[0].id, name: widget.players[0].name, avatarIndex: widget.players[0].avatarIndex, settings: widget.settings, highlight: _activePlayer == 0, stats: _stats[widget.players[0].id], throwsToShow: _displayThrows[widget.players[0].id] ?? ['—', '—', '—'], client: _pi, setsWon: _setsWon[widget.players[0].id] ?? 0, legsWon: _legsWon[widget.players[0].id] ?? 0, s: s, pad: pad, radius: radius, scoreSize: scoreSize, nameSize: nameSize, avgSize: avgSize, throwSize: throwSize, badgeSize: badgeSize, onDoubleTap: _manualNextPlayer)),
+            Expanded(child: _PlayerCard(playerId: widget.players[0].id, name: widget.players[0].name, avatarIndex: widget.players[0].avatarIndex, settings: widget.settings, highlight: _activePlayer == 0, stats: _stats[widget.players[0].id], throwsToShow: _displayThrows[widget.players[0].id] ?? ['—', '—', '—'], client: _pi, setsWon: _setsWon[widget.players[0].id] ?? 0, legsWon: _legsWon[widget.players[0].id] ?? 0, isDesktop: isDesktop, s: s, pad: pad, radius: radius, scoreSize: scoreSize, nameSize: nameSize, avgSize: avgSize, throwSize: throwSize, badgeSize: badgeSize, onDoubleTap: _manualNextPlayer)),
             SizedBox(width: gap),
-            Expanded(child: _PlayerCard(playerId: widget.players[1].id, name: widget.players[1].name, avatarIndex: widget.players[1].avatarIndex, settings: widget.settings, highlight: _activePlayer == 1, stats: _stats[widget.players[1].id], throwsToShow: _displayThrows[widget.players[1].id] ?? ['—', '—', '—'], client: _pi, setsWon: _setsWon[widget.players[1].id] ?? 0, legsWon: _legsWon[widget.players[1].id] ?? 0, s: s, pad: pad, radius: radius, scoreSize: scoreSize, nameSize: nameSize, avgSize: avgSize, throwSize: throwSize, badgeSize: badgeSize, onDoubleTap: _manualNextPlayer)),
+            Expanded(child: _PlayerCard(playerId: widget.players[1].id, name: widget.players[1].name, avatarIndex: widget.players[1].avatarIndex, settings: widget.settings, highlight: _activePlayer == 1, stats: _stats[widget.players[1].id], throwsToShow: _displayThrows[widget.players[1].id] ?? ['—', '—', '—'], client: _pi, setsWon: _setsWon[widget.players[1].id] ?? 0, legsWon: _legsWon[widget.players[1].id] ?? 0, isDesktop: isDesktop, s: s, pad: pad, radius: radius, scoreSize: scoreSize, nameSize: nameSize, avgSize: avgSize, throwSize: throwSize, badgeSize: badgeSize, onDoubleTap: _manualNextPlayer)),
           ],
         );
       } else {
@@ -856,6 +872,7 @@ class _GameScreenState extends State<GameScreen> {
           legsWon: _legsWon,
           settings: widget.settings,
           client: _pi,
+          isDesktop: isDesktop,
           s: s,
           pad: pad,
           gap: gap,
@@ -881,6 +898,7 @@ class _GameScreenState extends State<GameScreen> {
         legsWon: _legsWon,
         settings: widget.settings,
         client: _pi,
+        isDesktop: isDesktop,
         s: s,
         pad: pad,
         gap: gap,
@@ -902,6 +920,7 @@ class _GameScreenState extends State<GameScreen> {
         legsWon: _legsWon,
         settings: widget.settings,
         client: _pi,
+        isDesktop: isDesktop,
         s: s,
         pad: pad,
         gap: gap,
@@ -917,6 +936,53 @@ class _GameScreenState extends State<GameScreen> {
   }
 }
 
+// ============ SETTING CHIP COLORED - NEU: Farbiger Hintergrund =============
+class _SettingChipColored extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final String value;
+  final Color color;
+  final double iconSize;
+  final double labelSize;
+  final double valueSize;
+  final double pad;
+
+  const _SettingChipColored({required this.icon, required this.label, required this.value, required this.color, required this.iconSize, required this.labelSize, required this.valueSize, required this.pad});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: EdgeInsets.symmetric(horizontal: pad * 0.4, vertical: pad * 0.3),
+      decoration: BoxDecoration(
+        // GEÄNDERT: Hintergrundfarbe ist jetzt die Icon-Farbe mit Opacity
+        color: color.withOpacity(0.15),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: color.withOpacity(0.3), width: 1.5),
+      ),
+      child: Row(
+        children: [
+          Container(
+            padding: EdgeInsets.all(pad * 0.2),
+            decoration: BoxDecoration(color: color.withOpacity(0.25), borderRadius: BorderRadius.circular(6)),
+            child: Icon(icon, color: color, size: iconSize),
+          ),
+          SizedBox(width: pad * 0.3),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(label, style: TextStyle(color: color.withOpacity(0.8), fontSize: labelSize, fontWeight: FontWeight.w600)),
+                Text(value, style: TextStyle(color: color, fontSize: valueSize, fontWeight: FontWeight.w800), maxLines: 1, overflow: TextOverflow.ellipsis),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 // ============ WIDE PLAYER PAGER (2 Karten pro Seite) ============
 class _WidePlayerPager extends StatefulWidget {
   final List<PlayerModel> players;
@@ -927,6 +993,7 @@ class _WidePlayerPager extends StatefulWidget {
   final Map<String, int> legsWon;
   final GameSettings settings;
   final PiClientBase client;
+  final bool isDesktop;
   final double s;
   final double pad;
   final double gap;
@@ -947,6 +1014,7 @@ class _WidePlayerPager extends StatefulWidget {
     required this.legsWon,
     required this.settings,
     required this.client,
+    required this.isDesktop,
     required this.s,
     required this.pad,
     required this.gap,
@@ -1000,6 +1068,8 @@ class _WidePlayerPagerState extends State<_WidePlayerPager> {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+
     return Column(
       children: [
         Expanded(
@@ -1032,6 +1102,7 @@ class _WidePlayerPagerState extends State<_WidePlayerPager> {
                         client: widget.client,
                         setsWon: widget.setsWon[p1.id] ?? 0,
                         legsWon: widget.legsWon[p1.id] ?? 0,
+                        isDesktop: widget.isDesktop,
                         s: widget.s,
                         pad: widget.pad,
                         radius: widget.radius,
@@ -1057,6 +1128,7 @@ class _WidePlayerPagerState extends State<_WidePlayerPager> {
                           client: widget.client,
                           setsWon: widget.setsWon[p2.id] ?? 0,
                           legsWon: widget.legsWon[p2.id] ?? 0,
+                          isDesktop: widget.isDesktop,
                           s: widget.s,
                           pad: widget.pad,
                           radius: widget.radius,
@@ -1091,7 +1163,7 @@ class _WidePlayerPagerState extends State<_WidePlayerPager> {
                 width: isActive ? widget.gap * 1.5 : widget.gap * 0.5,
                 height: widget.gap * 0.5,
                 decoration: BoxDecoration(
-                  color: hasActivePlayer ? Brand.secondary : (isActive ? Brand.primary : Brand.textLight.withOpacity(0.3)),
+                  color: hasActivePlayer ? Brand.secondary : (isActive ? Brand.primary : theme.colorScheme.onSurface.withOpacity(0.2)),
                   borderRadius: BorderRadius.circular(widget.gap * 0.25),
                 ),
               ),
@@ -1099,52 +1171,6 @@ class _WidePlayerPagerState extends State<_WidePlayerPager> {
           }),
         ),
       ],
-    );
-  }
-}
-
-// ============ SETTING CHIP ============
-class _SettingChip extends StatelessWidget {
-  final IconData icon;
-  final String label;
-  final String value;
-  final Color color;
-  final double iconSize;
-  final double labelSize;
-  final double valueSize;
-  final double pad;
-
-  const _SettingChip({required this.icon, required this.label, required this.value, required this.color, required this.iconSize, required this.labelSize, required this.valueSize, required this.pad});
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: EdgeInsets.symmetric(horizontal: pad * 0.4, vertical: pad * 0.3),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: color.withOpacity(0.2), width: 1.5),
-      ),
-      child: Row(
-        children: [
-          Container(
-            padding: EdgeInsets.all(pad * 0.2),
-            decoration: BoxDecoration(color: color.withOpacity(0.15), borderRadius: BorderRadius.circular(6)),
-            child: Icon(icon, color: color, size: iconSize),
-          ),
-          SizedBox(width: pad * 0.3),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(label, style: TextStyle(color: Brand.textMedium, fontSize: labelSize, fontWeight: FontWeight.w600)),
-                Text(value, style: TextStyle(color: Brand.textDark, fontSize: valueSize, fontWeight: FontWeight.w800), maxLines: 1, overflow: TextOverflow.ellipsis),
-              ],
-            ),
-          ),
-        ],
-      ),
     );
   }
 }
@@ -1159,6 +1185,7 @@ class _MobilePlayerPager extends StatefulWidget {
   final Map<String, int> legsWon;
   final GameSettings settings;
   final PiClientBase client;
+  final bool isDesktop;
   final double s;
   final double pad;
   final double gap;
@@ -1179,6 +1206,7 @@ class _MobilePlayerPager extends StatefulWidget {
     required this.legsWon,
     required this.settings,
     required this.client,
+    required this.isDesktop,
     required this.s,
     required this.pad,
     required this.gap,
@@ -1226,6 +1254,8 @@ class _MobilePlayerPagerState extends State<_MobilePlayerPager> {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+
     return Column(
       children: [
         Expanded(
@@ -1248,6 +1278,7 @@ class _MobilePlayerPagerState extends State<_MobilePlayerPager> {
                   client: widget.client,
                   setsWon: widget.setsWon[p.id] ?? 0,
                   legsWon: widget.legsWon[p.id] ?? 0,
+                  isDesktop: widget.isDesktop,
                   s: widget.s,
                   pad: widget.pad,
                   radius: widget.radius,
@@ -1275,7 +1306,7 @@ class _MobilePlayerPagerState extends State<_MobilePlayerPager> {
                 width: isActive ? widget.gap * 1.5 : widget.gap * 0.5,
                 height: widget.gap * 0.5,
                 decoration: BoxDecoration(
-                  color: isActivePlayer ? Brand.secondary : (isActive ? Brand.primary : Brand.textLight.withOpacity(0.3)),
+                  color: isActivePlayer ? Brand.secondary : (isActive ? Brand.primary : theme.colorScheme.onSurface.withOpacity(0.2)),
                   borderRadius: BorderRadius.circular(widget.gap * 0.25),
                 ),
               ),
@@ -1299,6 +1330,7 @@ class _PlayerCard extends StatelessWidget {
   final PiClientBase client;
   final int setsWon;
   final int legsWon;
+  final bool isDesktop;
   final double s;
   final double pad;
   final double radius;
@@ -1320,6 +1352,7 @@ class _PlayerCard extends StatelessWidget {
     required this.client,
     this.setsWon = 0,
     this.legsWon = 0,
+    required this.isDesktop,
     required this.s,
     required this.pad,
     required this.radius,
@@ -1353,6 +1386,9 @@ class _PlayerCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+
     final st = stats;
     final scoreText = '${st?.score ?? settings.points}';
     final avgValue = st?.avg ?? 0.0;
@@ -1366,7 +1402,11 @@ class _PlayerCard extends StatelessWidget {
       child: Container(
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(radius + 4),
-          gradient: LinearGradient(
+          // Dark Mode: Solider Hintergrund statt Glas-Effekt
+          color: isDark
+              ? (highlight ? const Color(0xFF1E3A2F) : const Color(0xFF1E2433))
+              : null,
+          gradient: isDark ? null : LinearGradient(
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
             colors: highlight
@@ -1374,12 +1414,19 @@ class _PlayerCard extends StatelessWidget {
                 : [Colors.white.withOpacity(0.9), Colors.white.withOpacity(0.7)],
           ),
           border: Border.all(
-            color: highlight ? Brand.secondary.withOpacity(0.5) : Colors.white.withOpacity(0.8),
+            color: highlight
+                ? Brand.secondary.withOpacity(isDark ? 0.6 : 0.5)
+                : isDark
+                ? Colors.white.withOpacity(0.1)
+                : Colors.white.withOpacity(0.8),
             width: highlight ? 2.5 : 1.5,
           ),
-          boxShadow: [
+          // Dark Mode: Keine Glow-Shadows
+          boxShadow: isDark ? [] : [
             BoxShadow(
-              color: highlight ? Brand.secondary.withOpacity(0.25) : Colors.black.withOpacity(0.08),
+              color: highlight
+                  ? Brand.secondary.withOpacity(0.25)
+                  : Colors.black.withOpacity(0.08),
               blurRadius: highlight ? 30 : 20,
               offset: Offset(0, highlight ? 10 : 8),
               spreadRadius: highlight ? 2 : 0,
@@ -1395,40 +1442,43 @@ class _PlayerCard extends StatelessWidget {
           borderRadius: BorderRadius.circular(radius + 2),
           child: Stack(
             children: [
-              Positioned(
-                top: -30,
-                right: -30,
-                child: Container(
-                  width: 120,
-                  height: 120,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    gradient: RadialGradient(
-                      colors: [
-                        avatar.color.withOpacity(0.2),
-                        avatar.color.withOpacity(0.0),
-                      ],
+              // Dekorative Elemente nur im Light Mode
+              if (!isDark) ...[
+                Positioned(
+                  top: -30,
+                  right: -30,
+                  child: Container(
+                    width: 120,
+                    height: 120,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      gradient: RadialGradient(
+                        colors: [
+                          avatar.color.withOpacity(0.2),
+                          avatar.color.withOpacity(0.0),
+                        ],
+                      ),
                     ),
                   ),
                 ),
-              ),
-              Positioned(
-                bottom: -40,
-                left: -40,
-                child: Container(
-                  width: 150,
-                  height: 150,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    gradient: RadialGradient(
-                      colors: [
-                        Brand.accent.withOpacity(0.1),
-                        Brand.accent.withOpacity(0.0),
-                      ],
+                Positioned(
+                  bottom: -40,
+                  left: -40,
+                  child: Container(
+                    width: 150,
+                    height: 150,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      gradient: RadialGradient(
+                        colors: [
+                          Brand.accent.withOpacity(0.1),
+                          Brand.accent.withOpacity(0.0),
+                        ],
+                      ),
                     ),
                   ),
                 ),
-              ),
+              ],
 
               Padding(
                 padding: EdgeInsets.all(pad),
@@ -1441,10 +1491,10 @@ class _PlayerCard extends StatelessWidget {
                           width: nameSize * 1.8,
                           height: nameSize * 1.8,
                           decoration: BoxDecoration(
-                            color: avatar.color.withOpacity(0.15),
+                            color: avatar.color.withOpacity(isDark ? 0.2 : 0.15),
                             borderRadius: BorderRadius.circular(nameSize * 0.5),
                             border: Border.all(color: avatar.color, width: 2.5),
-                            boxShadow: [
+                            boxShadow: isDark ? [] : [
                               BoxShadow(
                                 color: avatar.color.withOpacity(0.3),
                                 blurRadius: 12,
@@ -1470,7 +1520,7 @@ class _PlayerCard extends StatelessWidget {
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
-                                  color: Brand.textDark,
+                                  color: theme.colorScheme.onSurface,
                                   fontWeight: FontWeight.w700,
                                   fontSize: nameSize,
                                 ),
@@ -1482,7 +1532,7 @@ class _PlayerCard extends StatelessWidget {
                                   decoration: BoxDecoration(
                                     gradient: LinearGradient(colors: [Brand.secondary, Brand.secondary.withOpacity(0.8)]),
                                     borderRadius: BorderRadius.circular(6),
-                                    boxShadow: [
+                                    boxShadow: isDark ? [] : [
                                       BoxShadow(
                                         color: Brand.secondary.withOpacity(0.4),
                                         blurRadius: 8,
@@ -1510,48 +1560,25 @@ class _PlayerCard extends StatelessWidget {
                         child: Column(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            Container(
-                              padding: EdgeInsets.symmetric(horizontal: pad * 1.0, vertical: pad * 0.2),
-                              decoration: BoxDecoration(
-                                color: Colors.white.withOpacity(0.5),
-                                borderRadius: BorderRadius.circular(16),
-                                border: Border.all(color: Colors.white.withOpacity(0.8), width: 1),
-                                boxShadow: [
-                                  BoxShadow(
-                                    color: Colors.black.withOpacity(0.05),
-                                    blurRadius: 10,
-                                    offset: const Offset(0, 4),
-                                  ),
-                                ],
-                              ),
-                              child: Text(
-                                scoreText,
-                                style: TextStyle(
-                                  color: Brand.textDark,
-                                  fontWeight: FontWeight.w900,
-                                  fontSize: scoreSize,
-                                  height: 1.0,
-                                  letterSpacing: -2,
-                                ),
+                            // GEÄNDERT: Score ohne Container/Card, direkt in Blau
+                            Text(
+                              scoreText,
+                              style: TextStyle(
+                                color: Brand.primary,  // BLAU
+                                fontWeight: FontWeight.w900,
+                                fontSize: scoreSize,
+                                height: 1.0,
+                                letterSpacing: -2,
                               ),
                             ),
-                            SizedBox(height: pad * 0.2),
-                            Container(
-                              padding: EdgeInsets.symmetric(horizontal: pad * 0.5, vertical: pad * 0.15),
-                              decoration: BoxDecoration(
-                                gradient: LinearGradient(
-                                  colors: [Brand.primary.withOpacity(0.2), Brand.primaryLight.withOpacity(0.1)],
-                                ),
-                                borderRadius: BorderRadius.circular(10),
-                                border: Border.all(color: Brand.primary.withOpacity(0.3), width: 1),
-                              ),
-                              child: Text(
-                                avgText,
-                                style: TextStyle(
-                                  color: Brand.primary,
-                                  fontSize: avgSize * 0.8,
-                                  fontWeight: FontWeight.w700,
-                                ),
+                            SizedBox(height: pad * 0.3),
+                            // GEÄNDERT: Average in Grün und größer auf Desktop
+                            Text(
+                              avgText,
+                              style: TextStyle(
+                                color: Brand.secondary,  // GRÜN
+                                fontSize: isDesktop ? avgSize * 1.0 : avgSize * 0.8,  // Größer auf Desktop
+                                fontWeight: FontWeight.w700,
                               ),
                             ),
                           ],
@@ -1559,25 +1586,30 @@ class _PlayerCard extends StatelessWidget {
                       ),
                     ),
 
+                    // GEÄNDERT: Letzte Würfe zentriert und schmäler
                     Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+                      crossAxisAlignment: CrossAxisAlignment.center,
                       children: [
                         Text(
                           'Letzte Würfe',
                           style: TextStyle(
-                            color: Brand.textMedium,
+                            color: theme.colorScheme.onSurface.withOpacity(0.6),
                             fontSize: throwSize * 0.85,
                             fontWeight: FontWeight.w600,
                           ),
                         ),
                         SizedBox(height: pad * 0.3),
+                        // GEÄNDERT: Row zentriert mit fester max-Breite pro Badge
                         Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          mainAxisSize: MainAxisSize.min,
                           children: List.generate(3, (i) {
                             final throwValue = _calculateThrowValue(throwsToShow[i]);
-                            return Expanded(
-                              child: Padding(
-                                padding: EdgeInsets.only(right: i < 2 ? pad * 0.3 : 0),
-                                child: _GlassThrowBadge(
+                            return Padding(
+                              padding: EdgeInsets.only(right: i < 2 ? pad * 0.4 : 0),
+                              child: SizedBox(
+                                width: (throwSize * 5.5).clamp(60.0, 110.0),  // Etwas breiter
+                                child: _SimpleThrowBadge(
                                   text: throwsToShow[i],
                                   value: throwValue,
                                   onTap: () => _showCorrectionDialog(context, playerId, name, i, throwsToShow[i], client, s),
@@ -1626,34 +1658,21 @@ class _PlayerCard extends StatelessWidget {
   }
 }
 
-// ============ GLASS THROW BADGE ============
-class _GlassThrowBadge extends StatelessWidget {
+// ============ SIMPLE THROW BADGE - NEU: Kleiner und ohne Farbe ============
+class _SimpleThrowBadge extends StatelessWidget {
   final String text;
   final int value;
   final VoidCallback? onTap;
   final double fontSize;
   final double pad;
 
-  const _GlassThrowBadge({
+  const _SimpleThrowBadge({
     required this.text,
     required this.value,
     this.onTap,
     required this.fontSize,
     required this.pad,
   });
-
-  Color _getMultiplierColor() {
-    final upper = text.toUpperCase().trim();
-
-    if (upper == '25' || upper == 'S25') return const Color(0xFFEC4899);
-    if (upper == '50' || upper == 'S50') return const Color(0xFFEC4899);
-    if (upper.startsWith('T')) return Brand.accent;
-    if (upper.startsWith('D')) return Brand.secondary;
-    if (upper.startsWith('S') || RegExp(r'^\d+$').hasMatch(upper)) return Brand.primary;
-    if (upper == '0' || upper == 'MISS') return Brand.textLight;
-
-    return Brand.textLight;
-  }
 
   String _getDisplayText() {
     final upper = text.toUpperCase().trim();
@@ -1663,34 +1682,34 @@ class _GlassThrowBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
     final isActive = text != '—';
-    final multiplierColor = _getMultiplierColor();
     final displayText = _getDisplayText();
 
     return GestureDetector(
       onTap: isActive ? onTap : null,
       child: Container(
-        padding: EdgeInsets.symmetric(horizontal: pad * 0.5, vertical: pad * 0.5),
-        constraints: BoxConstraints(minHeight: fontSize * 3.5),
+        padding: EdgeInsets.symmetric(horizontal: pad * 0.5, vertical: pad * 0.45),
+        constraints: BoxConstraints(minHeight: fontSize * 3.5),  // Höher
         decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: isActive
-                ? [multiplierColor.withOpacity(0.2), multiplierColor.withOpacity(0.1)]
-                : [Colors.grey.withOpacity(0.1), Colors.grey.withOpacity(0.05)],
-          ),
-          borderRadius: BorderRadius.circular(14),
+          // Dark Mode: Soliderer Hintergrund
+          color: isActive
+              ? (isDark ? const Color(0xFF2A3444) : Colors.white)
+              : (isDark ? const Color(0xFF1A2030) : Colors.grey.withOpacity(0.05)),
+          borderRadius: BorderRadius.circular(10),
           border: Border.all(
-            color: isActive ? multiplierColor.withOpacity(0.4) : Colors.grey.withOpacity(0.2),
-            width: 1.5,
+            color: isActive
+                ? (isDark ? Colors.white.withOpacity(0.15) : const Color(0xFF9CA3AF).withOpacity(0.3))
+                : (isDark ? Colors.white.withOpacity(0.05) : Colors.grey.withOpacity(0.15)),
+            width: 1,
           ),
-          boxShadow: isActive
+          boxShadow: isActive && !isDark
               ? [
             BoxShadow(
-              color: multiplierColor.withOpacity(0.2),
-              blurRadius: 8,
-              offset: const Offset(0, 3),
+              color: Colors.black.withOpacity(0.04),
+              blurRadius: 4,
+              offset: const Offset(0, 2),
             ),
           ]
               : [],
@@ -1703,25 +1722,18 @@ class _GlassThrowBadge extends StatelessWidget {
             Text(
               displayText,
               style: TextStyle(
-                color: Brand.textDark,
-                fontWeight: FontWeight.w700,
-                fontSize: fontSize,
+                color: theme.colorScheme.onSurface,
+                fontWeight: FontWeight.w600,
+                fontSize: fontSize * 1.15,  // Größere Schrift
               ),
             ),
             SizedBox(height: pad * 0.15),
-            Container(
-              padding: EdgeInsets.symmetric(horizontal: pad * 0.3, vertical: pad * 0.1),
-              decoration: BoxDecoration(
-                color: multiplierColor.withOpacity(0.15),
-                borderRadius: BorderRadius.circular(6),
-              ),
-              child: Text(
-                '$value',
-                style: TextStyle(
-                  color: multiplierColor,
-                  fontWeight: FontWeight.w800,
-                  fontSize: fontSize * 0.85,
-                ),
+            Text(
+              '$value',
+              style: TextStyle(
+                color: theme.colorScheme.onSurface.withOpacity(0.6),
+                fontWeight: FontWeight.w700,
+                fontSize: fontSize * 0.95,  // Größere Schrift
               ),
             ),
           ],
@@ -1730,9 +1742,9 @@ class _GlassThrowBadge extends StatelessWidget {
           child: Text(
             '—',
             style: TextStyle(
-              color: Brand.textLight,
-              fontWeight: FontWeight.w700,
-              fontSize: fontSize,
+              color: theme.colorScheme.onSurface.withOpacity(0.3),
+              fontWeight: FontWeight.w600,
+              fontSize: fontSize * 1.15,  // Größere Schrift
             ),
           ),
         ),
@@ -1761,17 +1773,22 @@ class _GlassPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+
     return Container(
       padding: EdgeInsets.symmetric(horizontal: pad * 0.6, vertical: pad * 0.3),
       decoration: BoxDecoration(
-        gradient: LinearGradient(
+        // Dark Mode: Komplett solider Hintergrund
+        color: isDark ? color.withOpacity(0.2) : null,
+        gradient: isDark ? null : LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
           colors: [color.withOpacity(0.2), color.withOpacity(0.1)],
         ),
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: color.withOpacity(0.3), width: 1.5),
-        boxShadow: [
+        border: Border.all(color: color.withOpacity(isDark ? 0.4 : 0.3), width: 1.5),
+        boxShadow: isDark ? [] : [
           BoxShadow(
             color: color.withOpacity(0.15),
             blurRadius: 8,
@@ -1800,6 +1817,8 @@ class _GlassPill extends StatelessWidget {
 
 // ============ CORRECTION DIALOG ============
 void _showCorrectionDialog(BuildContext context, String playerId, String playerName, int throwIndex, String currentValue, PiClientBase client, double s) {
+  final theme = Theme.of(context);
+  final isDark = theme.brightness == Brightness.dark;
   final pad = (18 * s).clamp(12.0, 24.0);
   final titleSize = (16 * s).clamp(13.0, 22.0);
   final bodySize = (12 * s).clamp(10.0, 16.0);
@@ -1818,7 +1837,7 @@ void _showCorrectionDialog(BuildContext context, String playerId, String playerN
         final allow25 = multiplier == 'S';
         final allow50 = multiplier == 'S';
         return Dialog(
-          backgroundColor: Brand.cardBg,
+          backgroundColor: theme.cardColor,
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(radius)),
           child: Container(
             constraints: BoxConstraints(maxWidth: 380 * s.clamp(0.8, 1.2)),
@@ -1838,30 +1857,34 @@ void _showCorrectionDialog(BuildContext context, String playerId, String playerN
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text('Wurf korrigieren', style: TextStyle(color: Brand.textDark, fontSize: titleSize, fontWeight: FontWeight.w800)),
-                          Text('Wurf ${throwIndex + 1}', style: TextStyle(color: Brand.textMedium, fontSize: bodySize, fontWeight: FontWeight.w500)),
+                          Text('Wurf korrigieren', style: TextStyle(color: theme.colorScheme.onSurface, fontSize: titleSize, fontWeight: FontWeight.w800)),
+                          Text('Wurf ${throwIndex + 1}', style: TextStyle(color: theme.colorScheme.onSurface.withOpacity(0.6), fontSize: bodySize, fontWeight: FontWeight.w500)),
                         ],
                       ),
                     ),
-                    IconButton(icon: Icon(Icons.close, color: Brand.textMedium, size: iconSize), onPressed: () => Navigator.pop(context), padding: EdgeInsets.zero, constraints: const BoxConstraints()),
+                    IconButton(icon: Icon(Icons.close, color: theme.colorScheme.onSurface.withOpacity(0.6), size: iconSize), onPressed: () => Navigator.pop(context), padding: EdgeInsets.zero, constraints: const BoxConstraints()),
                   ],
                 ),
                 SizedBox(height: pad * 0.8),
 
                 Container(
                   padding: EdgeInsets.symmetric(horizontal: pad * 0.6, vertical: pad * 0.5),
-                  decoration: BoxDecoration(color: Brand.bg, borderRadius: BorderRadius.circular(12)),
+                  decoration: BoxDecoration(
+                    color: isDark ? const Color(0xFF1A2030) : const Color(0xFFF5F7FA),
+                    borderRadius: BorderRadius.circular(12),
+                    border: isDark ? Border.all(color: Colors.white.withOpacity(0.08), width: 1) : null,
+                  ),
                   child: Column(
                     children: [
-                      Text('Aktuell: $currentValue', style: TextStyle(color: Brand.textMedium, fontSize: bodySize, fontWeight: FontWeight.w600)),
+                      Text('Aktuell: $currentValue', style: TextStyle(color: theme.colorScheme.onSurface.withOpacity(0.6), fontSize: bodySize, fontWeight: FontWeight.w600)),
                       SizedBox(height: pad * 0.3),
-                      Text(number.isEmpty ? '—' : (number == '0' ? 'Miss' : (multiplier == 'S' ? number : '$multiplier$number')), style: TextStyle(color: Brand.textDark, fontSize: titleSize * 1.5, fontWeight: FontWeight.w900)),
+                      Text(number.isEmpty ? '—' : (number == '0' ? 'Miss' : (multiplier == 'S' ? number : '$multiplier$number')), style: TextStyle(color: theme.colorScheme.onSurface, fontSize: titleSize * 1.5, fontWeight: FontWeight.w900)),
                     ],
                   ),
                 ),
                 SizedBox(height: pad * 0.6),
 
-                Text('Multiplikator', style: TextStyle(color: Brand.textMedium, fontSize: bodySize, fontWeight: FontWeight.w700)),
+                Text('Multiplikator', style: TextStyle(color: theme.colorScheme.onSurface.withOpacity(0.6), fontSize: bodySize, fontWeight: FontWeight.w700)),
                 SizedBox(height: pad * 0.4),
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceEvenly,
@@ -1873,7 +1896,7 @@ void _showCorrectionDialog(BuildContext context, String playerId, String playerN
                 ),
                 SizedBox(height: pad * 0.6),
 
-                Text('Zahl', style: TextStyle(color: Brand.textMedium, fontSize: bodySize, fontWeight: FontWeight.w700)),
+                Text('Zahl', style: TextStyle(color: theme.colorScheme.onSurface.withOpacity(0.6), fontSize: bodySize, fontWeight: FontWeight.w700)),
                 SizedBox(height: pad * 0.4),
                 Wrap(
                   spacing: pad * 0.3,
@@ -1894,7 +1917,7 @@ void _showCorrectionDialog(BuildContext context, String playerId, String playerN
                       child: TextButton(
                         onPressed: () => Navigator.pop(context),
                         style: TextButton.styleFrom(padding: EdgeInsets.symmetric(vertical: pad * 0.6), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10))),
-                        child: Text('Abbrechen', style: TextStyle(color: Brand.textMedium, fontWeight: FontWeight.w700, fontSize: bodySize)),
+                        child: Text('Abbrechen', style: TextStyle(color: theme.colorScheme.onSurface.withOpacity(0.6), fontWeight: FontWeight.w700, fontSize: bodySize)),
                       ),
                     ),
                     SizedBox(width: pad * 0.5),
@@ -1938,16 +1961,21 @@ class _MultiplierButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+
     return GestureDetector(
       onTap: onTap,
       child: Container(
         width: size,
         height: size,
         decoration: BoxDecoration(
-          color: isSelected ? color : Colors.white,
+          color: isSelected ? color : (isDark ? const Color(0xFF2A3444) : Colors.white),
           borderRadius: BorderRadius.circular(12),
           border: Border.all(color: color, width: 2),
-          boxShadow: isSelected ? [BoxShadow(color: color.withOpacity(0.4), blurRadius: 12, offset: const Offset(0, 4))] : [],
+          boxShadow: isDark ? [] : (isSelected
+              ? [BoxShadow(color: color.withOpacity(0.4), blurRadius: 12, offset: const Offset(0, 4))]
+              : []),
         ),
         child: Center(child: Text(label, style: TextStyle(color: isSelected ? Colors.white : color, fontSize: size * 0.5, fontWeight: FontWeight.w900))),
       ),
@@ -1965,18 +1993,41 @@ class _NumberButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+
     return GestureDetector(
       onTap: isDisabled ? null : onTap,
       child: Container(
         width: size,
         height: size,
         decoration: BoxDecoration(
-          color: isDisabled ? Colors.grey.shade200 : Colors.white,
+          color: isDisabled
+              ? (isDark ? const Color(0xFF1A2030) : Colors.grey.shade200)
+              : (isDark ? const Color(0xFF2A3444) : Colors.white),
           borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: isDisabled ? Colors.grey.shade300 : Brand.primary.withOpacity(0.3), width: 1.5),
-          boxShadow: isDisabled ? [] : [BoxShadow(color: Colors.black.withOpacity(0.05), blurRadius: 4, offset: const Offset(0, 2))],
+          border: Border.all(
+            color: isDisabled
+                ? (isDark ? Colors.white.withOpacity(0.05) : Colors.grey.shade300)
+                : Brand.primary.withOpacity(isDark ? 0.4 : 0.3),
+            width: 1.5,
+          ),
+          boxShadow: isDark ? [] : (isDisabled
+              ? []
+              : [BoxShadow(color: Colors.black.withOpacity(0.05), blurRadius: 4, offset: const Offset(0, 2))]),
         ),
-        child: Center(child: Text(number, style: TextStyle(color: isDisabled ? Colors.grey.shade400 : Brand.textDark, fontSize: size * 0.35, fontWeight: FontWeight.w700))),
+        child: Center(
+          child: Text(
+            number,
+            style: TextStyle(
+              color: isDisabled
+                  ? (isDark ? Colors.white.withOpacity(0.3) : Colors.grey.shade400)
+                  : theme.colorScheme.onSurface,
+              fontSize: size * 0.35,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ),
       ),
     );
   }

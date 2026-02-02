@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart' show kIsWeb, defaultTargetPlatform, TargetPlatform;
 import 'package:scorevision_flutterproject/api/score_api.dart' as api;
-import 'package:scorevision_flutterproject/screens/players_screen.dart' show Brand, AvatarData;
+import 'package:scorevision_flutterproject/screens/players_screen.dart' show AvatarData;
 import '../widgets/app_menu.dart';
 
 class StatsScreen extends StatefulWidget {
@@ -141,6 +141,19 @@ class _StatsScreenState extends State<StatsScreen> {
 
   @override
   Widget build(BuildContext context) {
+    // ============ THEME FARBEN ============
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+
+    final bgColor = theme.scaffoldBackgroundColor;
+    final cardBg = colorScheme.surface;
+    final textDark = colorScheme.onSurface;
+    final textMedium = colorScheme.onSurface.withOpacity(0.7);
+    final textLight = colorScheme.onSurface.withOpacity(0.5);
+    final primary = colorScheme.primary;
+    final secondary = colorScheme.secondary;
+    final accent = colorScheme.tertiary;
+
     final mq = MediaQuery.of(context);
     final h = mq.size.height - mq.padding.top - mq.padding.bottom;
     final w = mq.size.width - mq.padding.left - mq.padding.right;
@@ -151,17 +164,17 @@ class _StatsScreenState extends State<StatsScreen> {
 
     if (h < 250 || isPhoneLandscape) {
       return Scaffold(
-        backgroundColor: Brand.bg,
+        backgroundColor: bgColor,
         body: SafeArea(
           child: Center(
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(Icons.screen_rotation_rounded, size: 48, color: Brand.primary),
+                Icon(Icons.screen_rotation_rounded, size: 48, color: primary),
                 const SizedBox(height: 16),
-                Text('Bitte drehen', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: Brand.textDark)),
+                Text('Bitte drehen', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: textDark)),
                 const SizedBox(height: 8),
-                Text('Für eine bessere Ansicht', style: TextStyle(fontSize: 14, color: Brand.textMedium)),
+                Text('Für eine bessere Ansicht', style: TextStyle(fontSize: 14, color: textMedium)),
               ],
             ),
           ),
@@ -171,14 +184,14 @@ class _StatsScreenState extends State<StatsScreen> {
 
     if (_loading) {
       return Scaffold(
-        backgroundColor: Brand.bg,
+        backgroundColor: bgColor,
         body: Center(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              CircularProgressIndicator(color: Brand.primary),
+              CircularProgressIndicator(color: primary),
               const SizedBox(height: 16),
-              Text('Lade Statistiken...', style: TextStyle(color: Brand.textMedium)),
+              Text('Lade Statistiken...', style: TextStyle(color: textMedium)),
             ],
           ),
         ),
@@ -199,7 +212,7 @@ class _StatsScreenState extends State<StatsScreen> {
     final cardPad = (16 * s).clamp(10.0, 32.0);
 
     return Scaffold(
-      backgroundColor: Brand.bg,
+      backgroundColor: bgColor,
       body: SafeArea(
         child: Padding(
           padding: EdgeInsets.fromLTRB(pad, pad * 0.5, pad, pad),
@@ -213,8 +226,7 @@ class _StatsScreenState extends State<StatsScreen> {
                     Container(
                       padding: EdgeInsets.all(iconPad),
                       decoration: BoxDecoration(
-                        gradient: const LinearGradient(colors: [Brand.accent, Color(
-                            0xFF7A83F5)]),
+                        gradient: LinearGradient(colors: [accent, const Color(0xFF7A83F5)]),
                         borderRadius: BorderRadius.circular(iconPad + 4),
                       ),
                       child: Icon(Icons.insights_rounded, color: Colors.white, size: iconSize),
@@ -225,21 +237,21 @@ class _StatsScreenState extends State<StatsScreen> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Text('Statistiken', style: TextStyle(fontSize: titleSize, fontWeight: FontWeight.w800, color: Brand.textDark)),
-                          Text('Rangliste & Fortschritt', style: TextStyle(fontSize: labelSize * 0.85, color: Brand.textMedium)),
+                          Text('Statistiken', style: TextStyle(fontSize: titleSize, fontWeight: FontWeight.w800, color: textDark)),
+                          Text('Rangliste & Fortschritt', style: TextStyle(fontSize: labelSize * 0.85, color: textMedium)),
                         ],
                       ),
                     ),
                     GestureDetector(
-                      onTap: () => _showSortSheet(context, s),
+                      onTap: () => _showSortSheet(context, s, bgColor, cardBg, textDark, textMedium, textLight, primary, secondary, accent),
                       child: Container(
                         padding: EdgeInsets.all(iconPad * 0.8),
                         decoration: BoxDecoration(
-                          color: Brand.cardBg,
+                          color: cardBg,
                           borderRadius: BorderRadius.circular(iconPad + 2),
                           boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.08), blurRadius: 8, offset: const Offset(0, 2))],
                         ),
-                        child: Icon(Icons.sort_rounded, color: Brand.textDark, size: iconSize),
+                        child: Icon(Icons.sort_rounded, color: textDark, size: iconSize),
                       ),
                     ),
                     SizedBox(width: gap * 0.5),
@@ -248,11 +260,11 @@ class _StatsScreenState extends State<StatsScreen> {
                       child: Container(
                         padding: EdgeInsets.all(iconPad * 0.8),
                         decoration: BoxDecoration(
-                          color: Brand.cardBg,
+                          color: cardBg,
                           borderRadius: BorderRadius.circular(iconPad + 2),
                           boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.08), blurRadius: 8, offset: const Offset(0, 2))],
                         ),
-                        child: Icon(Icons.menu_rounded, color: Brand.textDark, size: iconSize),
+                        child: Icon(Icons.menu_rounded, color: textDark, size: iconSize),
                       ),
                     ),
                   ],
@@ -263,19 +275,19 @@ class _StatsScreenState extends State<StatsScreen> {
                 child: Container(
                   padding: EdgeInsets.all(cardPad),
                   decoration: BoxDecoration(
-                    color: Brand.cardBg,
+                    color: cardBg,
                     borderRadius: BorderRadius.circular(radius),
                     boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.06), blurRadius: 14, offset: const Offset(0, 5))],
                   ),
                   child: _shownPlayerNames.isEmpty
-                      ? _buildEmptyState(iconSize, labelSize)
+                      ? _buildEmptyState(iconSize, labelSize, textDark, textMedium, textLight)
                       : ListView.separated(
                     controller: _scrollController,
                     itemCount: _displayedCount.clamp(0, _shownPlayerNames.length) + (_isLoadingMore ? 1 : 0),
                     separatorBuilder: (_, __) => SizedBox(height: gap * 0.8),
                     itemBuilder: (context, i) {
                       if (i >= _shownPlayerNames.length) {
-                        return Center(child: Padding(padding: EdgeInsets.all(cardPad), child: CircularProgressIndicator(color: Brand.primary, strokeWidth: 2)));
+                        return Center(child: Padding(padding: EdgeInsets.all(cardPad), child: CircularProgressIndicator(color: primary, strokeWidth: 2)));
                       }
                       final playerName = _shownPlayerNames[i];
                       final scores = _groupedPlayers[playerName]!;
@@ -291,6 +303,11 @@ class _StatsScreenState extends State<StatsScreen> {
                         avgScore: avgScore,
                         isExpanded: isExpanded,
                         scale: s,
+                        textDark: textDark,
+                        textMedium: textMedium,
+                        primary: primary,
+                        bgColor: bgColor,
+                        cardBg: cardBg,
                         onTap: () {
                           setState(() {
                             if (isExpanded) {
@@ -312,26 +329,26 @@ class _StatsScreenState extends State<StatsScreen> {
     );
   }
 
-  Widget _buildEmptyState(double iconSize, double labelSize) {
+  Widget _buildEmptyState(double iconSize, double labelSize, Color textDark, Color textMedium, Color textLight) {
     return Center(
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
           Container(
             padding: EdgeInsets.all(iconSize),
-            decoration: BoxDecoration(color: Brand.textLight.withOpacity(0.1), shape: BoxShape.circle),
-            child: Icon(Icons.emoji_events_outlined, size: iconSize * 2, color: Brand.textLight),
+            decoration: BoxDecoration(color: textLight.withOpacity(0.1), shape: BoxShape.circle),
+            child: Icon(Icons.emoji_events_outlined, size: iconSize * 2, color: textLight),
           ),
           SizedBox(height: iconSize),
-          Text('Noch keine Spiele', style: TextStyle(color: Brand.textDark, fontSize: labelSize * 1.2, fontWeight: FontWeight.w700)),
+          Text('Noch keine Spiele', style: TextStyle(color: textDark, fontSize: labelSize * 1.2, fontWeight: FontWeight.w700)),
           SizedBox(height: iconSize * 0.3),
-          Text('Spiele ein paar Runden um\ndeine Statistiken zu sehen', textAlign: TextAlign.center, style: TextStyle(color: Brand.textMedium, fontSize: labelSize * 0.9)),
+          Text('Spiele ein paar Runden um\ndeine Statistiken zu sehen', textAlign: TextAlign.center, style: TextStyle(color: textMedium, fontSize: labelSize * 0.9)),
         ],
       ),
     );
   }
 
-  void _showSortSheet(BuildContext context, double s) {
+  void _showSortSheet(BuildContext context, double s, Color bgColor, Color cardBg, Color textDark, Color textMedium, Color textLight, Color primary, Color secondary, Color accent) {
     final pad = (20 * s).clamp(14.0, 28.0);
     final radius = (24 * s).clamp(16.0, 32.0);
     final iconSize = (24 * s).clamp(18.0, 32.0);
@@ -344,31 +361,31 @@ class _StatsScreenState extends State<StatsScreen> {
       backgroundColor: Colors.transparent,
       builder: (context) => Container(
         margin: EdgeInsets.all(pad * 0.8),
-        decoration: BoxDecoration(color: Brand.cardBg, borderRadius: BorderRadius.circular(radius)),
+        decoration: BoxDecoration(color: cardBg, borderRadius: BorderRadius.circular(radius)),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Container(margin: EdgeInsets.only(top: pad * 0.6), width: 40, height: 4, decoration: BoxDecoration(color: Brand.textLight.withOpacity(0.3), borderRadius: BorderRadius.circular(2))),
+            Container(margin: EdgeInsets.only(top: pad * 0.6), width: 40, height: 4, decoration: BoxDecoration(color: textLight.withOpacity(0.3), borderRadius: BorderRadius.circular(2))),
             Padding(
               padding: EdgeInsets.all(pad),
               child: Row(
                 children: [
-                  Container(padding: EdgeInsets.all(iconPad), decoration: BoxDecoration(color: Brand.primary.withOpacity(0.1), borderRadius: BorderRadius.circular(iconPad + 2)), child: Icon(Icons.sort_rounded, color: Brand.primary, size: iconSize)),
+                  Container(padding: EdgeInsets.all(iconPad), decoration: BoxDecoration(color: primary.withOpacity(0.1), borderRadius: BorderRadius.circular(iconPad + 2)), child: Icon(Icons.sort_rounded, color: primary, size: iconSize)),
                   SizedBox(width: iconPad + 4),
-                  Text('Sortieren', style: TextStyle(color: Brand.textDark, fontSize: titleSize, fontWeight: FontWeight.w700)),
+                  Text('Sortieren', style: TextStyle(color: textDark, fontSize: titleSize, fontWeight: FontWeight.w700)),
                 ],
               ),
             ),
-            Divider(height: 1, color: Brand.textLight.withOpacity(0.2)),
+            Divider(height: 1, color: textLight.withOpacity(0.2)),
             Padding(
               padding: EdgeInsets.all(pad * 0.8),
               child: Column(
                 children: [
-                  _buildSortOption(Icons.show_chart_rounded, 'Durchschnitt', 'average', Brand.accent, iconSize, iconPad, labelSize),
+                  _buildSortOption(Icons.show_chart_rounded, 'Durchschnitt', 'average', accent, iconSize, iconPad, labelSize, textDark, textLight, bgColor),
                   SizedBox(height: pad * 0.4),
-                  _buildSortOption(Icons.sort_by_alpha_rounded, 'Name', 'name', Brand.primary, iconSize, iconPad, labelSize),
+                  _buildSortOption(Icons.sort_by_alpha_rounded, 'Name', 'name', primary, iconSize, iconPad, labelSize, textDark, textLight, bgColor),
                   SizedBox(height: pad * 0.4),
-                  _buildSortOption(Icons.calendar_today_rounded, 'Datum', 'date', Brand.secondary, iconSize, iconPad, labelSize),
+                  _buildSortOption(Icons.calendar_today_rounded, 'Datum', 'date', secondary, iconSize, iconPad, labelSize, textDark, textLight, bgColor),
                 ],
               ),
             ),
@@ -379,7 +396,7 @@ class _StatsScreenState extends State<StatsScreen> {
     );
   }
 
-  Widget _buildSortOption(IconData icon, String title, String field, Color color, double iconSize, double iconPad, double fontSize) {
+  Widget _buildSortOption(IconData icon, String title, String field, Color color, double iconSize, double iconPad, double fontSize, Color textDark, Color textLight, Color bgColor) {
     final isActive = _sortBy == field;
     return GestureDetector(
       onTap: () {
@@ -389,7 +406,7 @@ class _StatsScreenState extends State<StatsScreen> {
       child: Container(
         padding: EdgeInsets.symmetric(horizontal: iconPad * 1.2, vertical: iconPad),
         decoration: BoxDecoration(
-          color: isActive ? color.withOpacity(0.1) : Brand.bg,
+          color: isActive ? color.withOpacity(0.1) : bgColor,
           borderRadius: BorderRadius.circular(iconPad + 4),
           border: Border.all(color: isActive ? color.withOpacity(0.3) : Colors.transparent, width: 1.5),
         ),
@@ -397,9 +414,9 @@ class _StatsScreenState extends State<StatsScreen> {
           children: [
             Container(padding: EdgeInsets.all(iconPad * 0.8), decoration: BoxDecoration(color: color.withOpacity(0.15), borderRadius: BorderRadius.circular(iconPad)), child: Icon(icon, color: color, size: iconSize * 0.9)),
             SizedBox(width: iconPad + 4),
-            Expanded(child: Text(title, style: TextStyle(color: Brand.textDark, fontSize: fontSize, fontWeight: FontWeight.w600))),
-            if (isActive) ...[Icon(_sortAsc ? Icons.arrow_upward_rounded : Icons.arrow_downward_rounded, color: color, size: iconSize * 0.8), SizedBox(width: 4)],
-            Icon(Icons.chevron_right_rounded, color: Brand.textLight, size: iconSize),
+            Expanded(child: Text(title, style: TextStyle(color: textDark, fontSize: fontSize, fontWeight: FontWeight.w600))),
+            if (isActive) ...[Icon(_sortAsc ? Icons.arrow_upward_rounded : Icons.arrow_downward_rounded, color: color, size: iconSize * 0.8), const SizedBox(width: 4)],
+            Icon(Icons.chevron_right_rounded, color: textLight, size: iconSize),
           ],
         ),
       ),
@@ -415,9 +432,28 @@ class _PlayerCard extends StatelessWidget {
   final double avgScore;
   final bool isExpanded;
   final double scale;
+  final Color textDark;
+  final Color textMedium;
+  final Color primary;
+  final Color bgColor;
+  final Color cardBg;
   final VoidCallback onTap;
 
-  const _PlayerCard({required this.rank, required this.playerName, required this.scores, required this.avatarIndex, required this.avgScore, required this.isExpanded, required this.scale, required this.onTap});
+  const _PlayerCard({
+    required this.rank,
+    required this.playerName,
+    required this.scores,
+    required this.avatarIndex,
+    required this.avgScore,
+    required this.isExpanded,
+    required this.scale,
+    required this.textDark,
+    required this.textMedium,
+    required this.primary,
+    required this.bgColor,
+    required this.cardBg,
+    required this.onTap,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -436,7 +472,7 @@ class _PlayerCard extends StatelessWidget {
       rankColor = const Color(0xFFCD7F32);
       rankIcon = Icons.emoji_events_rounded;
     } else {
-      rankColor = Brand.primary;
+      rankColor = primary;
       rankIcon = null;
     }
 
@@ -452,9 +488,9 @@ class _PlayerCard extends StatelessWidget {
         duration: const Duration(milliseconds: 300),
         padding: EdgeInsets.all(pad),
         decoration: BoxDecoration(
-          color: isTop3 ? rankColor.withOpacity(0.06) : Brand.bg,
+          color: isTop3 ? rankColor.withOpacity(0.06) : bgColor,
           borderRadius: BorderRadius.circular(radius),
-          border: Border.all(color: isExpanded ? avatar.color.withOpacity(0.5) : (isTop3 ? rankColor.withOpacity(0.3) : Brand.textLight.withOpacity(0.15)), width: isExpanded ? 2.5 : 1.5),
+          border: Border.all(color: isExpanded ? avatar.color.withOpacity(0.5) : (isTop3 ? rankColor.withOpacity(0.3) : textMedium.withOpacity(0.15)), width: isExpanded ? 2.5 : 1.5),
         ),
         child: Column(
           children: [
@@ -474,7 +510,7 @@ class _PlayerCard extends StatelessWidget {
                       child: Container(
                         width: avatarSize * 0.45,
                         height: avatarSize * 0.45,
-                        decoration: BoxDecoration(color: rankColor, shape: BoxShape.circle, border: Border.all(color: Brand.cardBg, width: 2), boxShadow: [BoxShadow(color: rankColor.withOpacity(0.4), blurRadius: 4)]),
+                        decoration: BoxDecoration(color: rankColor, shape: BoxShape.circle, border: Border.all(color: cardBg, width: 2), boxShadow: [BoxShadow(color: rankColor.withOpacity(0.4), blurRadius: 4)]),
                         child: Center(
                           child: rankIcon != null
                               ? Icon(rankIcon, color: Colors.white, size: avatarSize * 0.25)
@@ -489,13 +525,13 @@ class _PlayerCard extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(playerName, style: TextStyle(color: Brand.textDark, fontSize: fontSize, fontWeight: FontWeight.w800), overflow: TextOverflow.ellipsis),
-                      SizedBox(height: 4),
+                      Text(playerName, style: TextStyle(color: textDark, fontSize: fontSize, fontWeight: FontWeight.w800), overflow: TextOverflow.ellipsis),
+                      const SizedBox(height: 4),
                       Row(
                         children: [
-                          Icon(Icons.sports_score_rounded, size: smallFont, color: Brand.textMedium),
-                          SizedBox(width: 4),
-                          Text('${scores.length} ${scores.length == 1 ? 'Spiel' : 'Spiele'}', style: TextStyle(color: Brand.textMedium, fontSize: smallFont, fontWeight: FontWeight.w600)),
+                          Icon(Icons.sports_score_rounded, size: smallFont, color: textMedium),
+                          const SizedBox(width: 4),
+                          Text('${scores.length} ${scores.length == 1 ? 'Spiel' : 'Spiele'}', style: TextStyle(color: textMedium, fontSize: smallFont, fontWeight: FontWeight.w600)),
                         ],
                       ),
                     ],
@@ -520,12 +556,12 @@ class _PlayerCard extends StatelessWidget {
               SizedBox(height: pad),
               Divider(color: avatar.color.withOpacity(0.2), height: 1),
               SizedBox(height: pad),
-              _ProgressChart(scores: scores, color: avatar.color, scale: scale),
+              _ProgressChart(scores: scores, color: avatar.color, scale: scale, textDark: textDark),
               SizedBox(height: pad),
               Divider(color: avatar.color.withOpacity(0.2), height: 1),
               SizedBox(height: pad * 0.8),
-              ...scores.take(10).map((score) => _ScoreEntry(score: score, color: avatar.color, scale: scale)),
-              if (scores.length > 10) Padding(padding: EdgeInsets.only(top: pad * 0.5), child: Text('+ ${scores.length - 10} weitere Spiele', style: TextStyle(color: Brand.textMedium, fontSize: smallFont, fontStyle: FontStyle.italic))),
+              ...scores.take(10).map((score) => _ScoreEntry(score: score, color: avatar.color, scale: scale, textDark: textDark)),
+              if (scores.length > 10) Padding(padding: EdgeInsets.only(top: pad * 0.5), child: Text('+ ${scores.length - 10} weitere Spiele', style: TextStyle(color: textMedium, fontSize: smallFont, fontStyle: FontStyle.italic))),
             ],
           ],
         ),
@@ -538,8 +574,9 @@ class _ProgressChart extends StatefulWidget {
   final List<api.PlayerEntry> scores;
   final Color color;
   final double scale;
+  final Color textDark;
 
-  const _ProgressChart({required this.scores, required this.color, required this.scale});
+  const _ProgressChart({required this.scores, required this.color, required this.scale, required this.textDark});
 
   @override
   State<_ProgressChart> createState() => _ProgressChartState();
@@ -570,11 +607,11 @@ class _ProgressChartState extends State<_ProgressChart> {
           Row(
             children: [
               Icon(Icons.show_chart_rounded, color: widget.color, size: fontSize * 1.3),
-              SizedBox(width: 6),
-              Text('Fortschritt', style: TextStyle(color: Brand.textDark, fontSize: fontSize, fontWeight: FontWeight.w700)),
+              const SizedBox(width: 6),
+              Text('Fortschritt', style: TextStyle(color: widget.textDark, fontSize: fontSize, fontWeight: FontWeight.w700)),
               const Spacer(),
               Container(
-                padding: EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                 decoration: BoxDecoration(color: widget.color.withOpacity(0.1), borderRadius: BorderRadius.circular(6)),
                 child: Text('${minScore.toStringAsFixed(0)} – ${maxScore.toStringAsFixed(0)}', style: TextStyle(color: widget.color, fontSize: fontSize * 0.85, fontWeight: FontWeight.w600)),
               ),
@@ -644,13 +681,13 @@ class _Tooltip extends StatelessWidget {
   Widget build(BuildContext context) {
     final fontSize = (11 * scale).clamp(9.0, 14.0);
     return Container(
-      padding: EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
       decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(8), boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.2), blurRadius: 8, offset: const Offset(0, 2))]),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
           Text(date, style: TextStyle(color: Colors.white, fontSize: fontSize * 0.9, fontWeight: FontWeight.w600)),
-          SizedBox(height: 2),
+          const SizedBox(height: 2),
           Text('Ø ${average.toStringAsFixed(1)}', style: TextStyle(color: Colors.white, fontSize: fontSize, fontWeight: FontWeight.w900)),
         ],
       ),
@@ -727,8 +764,9 @@ class _ScoreEntry extends StatelessWidget {
   final api.PlayerEntry score;
   final Color color;
   final double scale;
+  final Color textDark;
 
-  const _ScoreEntry({required this.score, required this.color, required this.scale});
+  const _ScoreEntry({required this.score, required this.color, required this.scale, required this.textDark});
 
   @override
   Widget build(BuildContext context) {
@@ -744,7 +782,7 @@ class _ScoreEntry extends StatelessWidget {
         children: [
           Icon(Icons.calendar_today_rounded, size: fontSize, color: color.withOpacity(0.7)),
           SizedBox(width: pad * 0.8),
-          Expanded(child: Text(score.date, style: TextStyle(color: Brand.textDark, fontSize: fontSize, fontWeight: FontWeight.w600))),
+          Expanded(child: Text(score.date, style: TextStyle(color: textDark, fontSize: fontSize, fontWeight: FontWeight.w600))),
           Container(
             padding: EdgeInsets.symmetric(horizontal: pad * 0.8, vertical: pad * 0.4),
             decoration: BoxDecoration(color: color.withOpacity(0.12), borderRadius: BorderRadius.circular(radius * 0.6)),

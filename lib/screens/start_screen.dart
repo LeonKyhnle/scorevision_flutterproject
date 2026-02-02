@@ -21,6 +21,7 @@ class StartScreen extends StatelessWidget {
     final availableWidth = width - safePadding.left - safePadding.right;
 
     // Theme-Farben
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final primary = Theme.of(context).colorScheme.primary;
     final primaryLight = Theme.of(context).colorScheme.primaryContainer;
     final secondary = Theme.of(context).colorScheme.secondary;
@@ -119,8 +120,9 @@ class StartScreen extends StatelessWidget {
       body: SafeArea(
         child: Stack(
           children: [
-            // Hintergrund Blobs
-            _buildBackgroundBlobs(width, height, primaryLight, secondary, accent),
+            // Hintergrund Blobs - nur im Light Mode
+            if (!isDark)
+              _buildBackgroundBlobs(width, height, primaryLight, secondary, accent),
 
             // Hauptinhalt
             Padding(
@@ -137,6 +139,7 @@ class StartScreen extends StatelessWidget {
                         size: settingsButtonSize,
                         cardBg: cardBg,
                         textColor: textColor,
+                        isDark: isDark,
                         onTap: () => AppMenu.show(context, currentRoute: '/start'),
                       ),
                     ),
@@ -211,6 +214,7 @@ class StartScreen extends StatelessWidget {
                     radius: buttonRadius,
                     primary: primary,
                     primaryLight: primaryLight,
+                    isDark: isDark,
                     onTap: () {
                       globalWsClient?.sendNavigate('/players');
                       Navigator.pushNamed(context, '/players');
@@ -230,6 +234,7 @@ class StartScreen extends StatelessWidget {
                     secondary: secondary,
                     cardBg: cardBg,
                     textColor: textColor,
+                    isDark: isDark,
                     onTap: () {
                       globalWsClient?.sendNavigate('/stats');
                       Navigator.pushNamed(context, '/stats');
@@ -315,6 +320,7 @@ class StartScreen extends StatelessWidget {
     required double size,
     required Color cardBg,
     required Color textColor,
+    required bool isDark,
     required VoidCallback onTap,
   }) {
     return Container(
@@ -322,10 +328,14 @@ class StartScreen extends StatelessWidget {
       height: size,
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(size * 0.27),
-        color: cardBg,
+        color: isDark ? const Color(0xFF2A2A2A) : cardBg,
+        border: isDark ? Border.all(
+          color: textColor.withOpacity(0.1),
+          width: 1,
+        ) : null,
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.08),
+            color: Colors.black.withOpacity(isDark ? 0.3 : 0.08),
             blurRadius: 12,
             offset: const Offset(0, 4),
           ),
@@ -356,6 +366,7 @@ class StartScreen extends StatelessWidget {
     required double radius,
     required Color primary,
     required Color primaryLight,
+    required bool isDark,
     required VoidCallback onTap,
   }) {
     return Container(
@@ -369,7 +380,7 @@ class StartScreen extends StatelessWidget {
         ),
         boxShadow: [
           BoxShadow(
-            color: primary.withOpacity(0.4),
+            color: primary.withOpacity(isDark ? 0.3 : 0.4),
             blurRadius: 20,
             offset: const Offset(0, 10),
           ),
@@ -422,16 +433,21 @@ class StartScreen extends StatelessWidget {
     required Color secondary,
     required Color cardBg,
     required Color textColor,
+    required bool isDark,
     required VoidCallback onTap,
   }) {
     return Container(
       width: double.infinity,
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(radius),
-        color: cardBg,
+        color: isDark ? const Color(0xFF2A2A2A) : cardBg,
+        border: isDark ? Border.all(
+          color: textColor.withOpacity(0.1),
+          width: 1,
+        ) : null,
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.06),
+            color: Colors.black.withOpacity(isDark ? 0.3 : 0.06),
             blurRadius: 14,
             offset: const Offset(0, 5),
           ),

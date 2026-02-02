@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart' show kIsWeb, defaultTargetPlatform, TargetPlatform;
-import 'game_screen.dart' show Brand, AvatarData;
+import 'players_screen.dart' show AvatarData;
 import '../main.dart';  // fuer globalWsClient
 
 class GameOverScreen extends StatefulWidget {
@@ -39,6 +39,20 @@ class _GameOverScreenState extends State<GameOverScreen> with SingleTickerProvid
 
   @override
   Widget build(BuildContext context) {
+    // ============ THEME FARBEN ============
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+
+    final bgColor = theme.scaffoldBackgroundColor;
+    final cardBg = colorScheme.surface;
+    final textDark = colorScheme.onSurface;
+    final textMedium = colorScheme.onSurface.withOpacity(0.7);
+    final textLight = colorScheme.onSurface.withOpacity(0.5);
+    final primary = colorScheme.primary;
+    final primaryLight = colorScheme.primaryContainer;
+    final secondary = colorScheme.secondary;
+    final accent = colorScheme.tertiary;
+
     final args = (ModalRoute.of(context)?.settings.arguments as Map<String, dynamic>?) ?? {};
 
     // Match-Stats extrahieren
@@ -61,7 +75,7 @@ class _GameOverScreenState extends State<GameOverScreen> with SingleTickerProvid
     allBestThrows.sort((a, b) => b.compareTo(a));
     final top3Throws = allBestThrows.take(3).toList();
 
-    // ============ RESPONSIVE SETUP (wie andere Screens) ============
+    // ============ RESPONSIVE SETUP ============
     final mq = MediaQuery.of(context);
     final h = mq.size.height - mq.padding.top - mq.padding.bottom;
     final w = mq.size.width - mq.padding.left - mq.padding.right;
@@ -75,17 +89,17 @@ class _GameOverScreenState extends State<GameOverScreen> with SingleTickerProvid
     // Bitte drehen Screen
     if (h < 250 || isPhoneLandscape) {
       return Scaffold(
-        backgroundColor: Brand.bg,
+        backgroundColor: bgColor,
         body: SafeArea(
           child: Center(
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(Icons.screen_rotation_rounded, size: 48, color: Brand.primary),
+                Icon(Icons.screen_rotation_rounded, size: 48, color: primary),
                 const SizedBox(height: 16),
-                Text('Bitte drehen', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: Brand.textDark)),
+                Text('Bitte drehen', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: textDark)),
                 const SizedBox(height: 8),
-                Text('Für eine bessere Ansicht', style: TextStyle(fontSize: 14, color: Brand.textMedium)),
+                Text('Für eine bessere Ansicht', style: TextStyle(fontSize: 14, color: textMedium)),
               ],
             ),
           ),
@@ -98,18 +112,15 @@ class _GameOverScreenState extends State<GameOverScreen> with SingleTickerProvid
     final isTablet = w >= 600 && w < 1000;
     final isDesktop = w >= 1000;
 
-    // ============ SCALES (wie andere Screens) ============
+    // ============ SCALES ============
     final hs = (h / 700).clamp(0.3, 2.0);
     final ws = (w / 450).clamp(0.3, 1.8);
     final s = (hs * 0.7 + ws * 0.3).clamp(0.3, 2.0);
 
-    // Phone-spezifische Skalierung
     final phoneScale = isPhone ? 0.65 : 1.0;
-
-    // Desktop-Skalierung basierend auf Bildschirmhöhe
     final desktopHeightScale = isDesktop ? (h / 900).clamp(0.7, 1.2) : 1.0;
 
-    // ============ SIZES (einheitlich wie andere Screens) ============
+    // ============ SIZES ============
     final pad = (18 * s * phoneScale).clamp(4.0, 42.0);
     final gap = (16 * s * phoneScale).clamp(3.0, 40.0);
     final iconSize = (24 * s * phoneScale).clamp(10.0, 50.0);
@@ -166,7 +177,7 @@ class _GameOverScreenState extends State<GameOverScreen> with SingleTickerProvid
     final isWide = (isDesktop || (isTablet && isLandscape)) && h >= 400;
 
     return Scaffold(
-      backgroundColor: Brand.bg,
+      backgroundColor: bgColor,
       body: SafeArea(
         child: AnimatedBuilder(
           animation: _animController,
@@ -176,7 +187,7 @@ class _GameOverScreenState extends State<GameOverScreen> with SingleTickerProvid
               padding: EdgeInsets.fromLTRB(pad, pad * 0.5, pad, pad),
               child: Column(
                 children: [
-                  // ===== HEADER (wie andere Screens) =====
+                  // ===== HEADER =====
                   Padding(
                     padding: EdgeInsets.only(bottom: pad * 0.5),
                     child: Row(
@@ -207,14 +218,14 @@ class _GameOverScreenState extends State<GameOverScreen> with SingleTickerProvid
                                 style: TextStyle(
                                   fontSize: titleSize,
                                   fontWeight: FontWeight.w800,
-                                  color: Brand.textDark,
+                                  color: textDark,
                                 ),
                               ),
                               Text(
                                 'Herzlichen Glückwunsch',
                                 style: TextStyle(
                                   fontSize: labelSize * 0.85,
-                                  color: Brand.textMedium,
+                                  color: textMedium,
                                 ),
                               ),
                             ],
@@ -244,6 +255,15 @@ class _GameOverScreenState extends State<GameOverScreen> with SingleTickerProvid
                       statLabelSize: statLabelSize,
                       statValueSize: statValueSize,
                       labelSize: labelSize,
+                      textDark: textDark,
+                      textMedium: textMedium,
+                      textLight: textLight,
+                      primary: primary,
+                      primaryLight: primaryLight,
+                      secondary: secondary,
+                      accent: accent,
+                      cardBg: cardBg,
+                      bgColor: bgColor,
                     )
                         : _buildNarrowLayout(
                       sorted: sorted,
@@ -262,13 +282,22 @@ class _GameOverScreenState extends State<GameOverScreen> with SingleTickerProvid
                       statLabelSize: statLabelSize,
                       statValueSize: statValueSize,
                       labelSize: labelSize,
+                      textDark: textDark,
+                      textMedium: textMedium,
+                      textLight: textLight,
+                      primary: primary,
+                      primaryLight: primaryLight,
+                      secondary: secondary,
+                      accent: accent,
+                      cardBg: cardBg,
+                      bgColor: bgColor,
                     ),
                   ),
 
                   SizedBox(height: gap),
 
-                  // ===== BUTTONS (wie andere Screens) =====
-                  _buildButtons(buttonPad, buttonFontSize, buttonIconSize, radius, gap),
+                  // ===== BUTTONS =====
+                  _buildButtons(buttonPad, buttonFontSize, buttonIconSize, radius, gap, textDark, primary, primaryLight, cardBg),
                 ],
               ),
             ),
@@ -295,6 +324,15 @@ class _GameOverScreenState extends State<GameOverScreen> with SingleTickerProvid
     required double statLabelSize,
     required double statValueSize,
     required double labelSize,
+    required Color textDark,
+    required Color textMedium,
+    required Color textLight,
+    required Color primary,
+    required Color primaryLight,
+    required Color secondary,
+    required Color accent,
+    required Color cardBg,
+    required Color bgColor,
   }) {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -311,8 +349,10 @@ class _GameOverScreenState extends State<GameOverScreen> with SingleTickerProvid
             pad: pad,
             radius: radius,
             scaleAnim: _scaleAnim,
+            textDark: textDark,
+            primary: primary,
           )
-              : _EmptyState(radius: radius),
+              : _EmptyState(radius: radius, textLight: textLight, textMedium: textMedium),
         ),
         SizedBox(width: gap),
         // Right: Stats + Other Players
@@ -331,6 +371,13 @@ class _GameOverScreenState extends State<GameOverScreen> with SingleTickerProvid
                 gap: gap,
                 radius: radius,
                 isVertical: true,
+                textDark: textDark,
+                textMedium: textMedium,
+                primary: primary,
+                primaryLight: primaryLight,
+                secondary: secondary,
+                accent: accent,
+                cardBg: cardBg,
               ),
               SizedBox(height: gap),
               // Other Players
@@ -344,6 +391,11 @@ class _GameOverScreenState extends State<GameOverScreen> with SingleTickerProvid
                   gap: gap,
                   radius: radius,
                   labelSize: labelSize,
+                  textDark: textDark,
+                  textMedium: textMedium,
+                  primary: primary,
+                  bgColor: bgColor,
+                  cardBg: cardBg,
                 ),
               ),
             ],
@@ -370,6 +422,15 @@ class _GameOverScreenState extends State<GameOverScreen> with SingleTickerProvid
     required double statLabelSize,
     required double statValueSize,
     required double labelSize,
+    required Color textDark,
+    required Color textMedium,
+    required Color textLight,
+    required Color primary,
+    required Color primaryLight,
+    required Color secondary,
+    required Color accent,
+    required Color cardBg,
+    required Color bgColor,
   }) {
     return Column(
       children: [
@@ -384,6 +445,13 @@ class _GameOverScreenState extends State<GameOverScreen> with SingleTickerProvid
           gap: gap,
           radius: radius,
           isVertical: false,
+          textDark: textDark,
+          textMedium: textMedium,
+          primary: primary,
+          primaryLight: primaryLight,
+          secondary: secondary,
+          accent: accent,
+          cardBg: cardBg,
         ),
         SizedBox(height: gap),
         // Winner Card
@@ -398,8 +466,10 @@ class _GameOverScreenState extends State<GameOverScreen> with SingleTickerProvid
             pad: pad,
             radius: radius,
             scaleAnim: _scaleAnim,
+            textDark: textDark,
+            primary: primary,
           )
-              : _EmptyState(radius: radius),
+              : _EmptyState(radius: radius, textLight: textLight, textMedium: textMedium),
         ),
         SizedBox(height: gap),
         // Other Players
@@ -415,20 +485,25 @@ class _GameOverScreenState extends State<GameOverScreen> with SingleTickerProvid
               gap: gap,
               radius: radius,
               labelSize: labelSize,
+              textDark: textDark,
+              textMedium: textMedium,
+              primary: primary,
+              bgColor: bgColor,
+              cardBg: cardBg,
             ),
           ),
       ],
     );
   }
 
-  Widget _buildButtons(double buttonPad, double buttonFontSize, double buttonIconSize, double radius, double gap) {
+  Widget _buildButtons(double buttonPad, double buttonFontSize, double buttonIconSize, double radius, double gap, Color textDark, Color primary, Color primaryLight, Color cardBg) {
     return Row(
       children: [
         // Home Button
         Expanded(
           child: Container(
             decoration: BoxDecoration(
-              color: Brand.cardBg,
+              color: cardBg,
               borderRadius: BorderRadius.circular(radius),
               boxShadow: [
                 BoxShadow(
@@ -451,12 +526,12 @@ class _GameOverScreenState extends State<GameOverScreen> with SingleTickerProvid
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      Icon(Icons.home_rounded, size: buttonIconSize, color: Brand.textDark),
+                      Icon(Icons.home_rounded, size: buttonIconSize, color: textDark),
                       SizedBox(width: gap * 0.4),
                       Text(
                         'Start',
                         style: TextStyle(
-                          color: Brand.textDark,
+                          color: textDark,
                           fontSize: buttonFontSize,
                           fontWeight: FontWeight.w600,
                         ),
@@ -475,14 +550,14 @@ class _GameOverScreenState extends State<GameOverScreen> with SingleTickerProvid
           child: Container(
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(radius),
-              gradient: const LinearGradient(
+              gradient: LinearGradient(
                 begin: Alignment.topLeft,
                 end: Alignment.bottomRight,
-                colors: [Brand.primary, Brand.primaryLight],
+                colors: [primary, primaryLight],
               ),
               boxShadow: [
                 BoxShadow(
-                  color: Brand.primary.withOpacity(0.4),
+                  color: primary.withOpacity(0.4),
                   blurRadius: 20,
                   offset: const Offset(0, 10),
                 ),
@@ -539,6 +614,8 @@ class _WinnerCard extends StatelessWidget {
   final double pad;
   final double radius;
   final Animation<double> scaleAnim;
+  final Color textDark;
+  final Color primary;
 
   const _WinnerCard({
     required this.player,
@@ -548,6 +625,8 @@ class _WinnerCard extends StatelessWidget {
     required this.pad,
     required this.radius,
     required this.scaleAnim,
+    required this.textDark,
+    required this.primary,
   });
 
   @override
@@ -679,7 +758,7 @@ class _WinnerCard extends StatelessWidget {
                     Text(
                       name,
                       style: TextStyle(
-                        color: Brand.textDark,
+                        color: textDark,
                         fontSize: nameSize,
                         fontWeight: FontWeight.w900,
                         letterSpacing: -0.5,
@@ -695,7 +774,7 @@ class _WinnerCard extends StatelessWidget {
                       decoration: BoxDecoration(
                         color: Colors.white.withOpacity(0.7),
                         borderRadius: BorderRadius.circular(14),
-                        border: Border.all(color: Brand.primary.withOpacity(0.3), width: 2),
+                        border: Border.all(color: primary.withOpacity(0.3), width: 2),
                       ),
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
@@ -703,7 +782,7 @@ class _WinnerCard extends StatelessWidget {
                           Text(
                             'Ø',
                             style: TextStyle(
-                              color: Brand.primary,
+                              color: primary,
                               fontSize: avgSize * 0.45,
                               fontWeight: FontWeight.w700,
                             ),
@@ -712,7 +791,7 @@ class _WinnerCard extends StatelessWidget {
                           Text(
                             avg.toStringAsFixed(1),
                             style: TextStyle(
-                              color: Brand.primary,
+                              color: primary,
                               fontSize: avgSize,
                               fontWeight: FontWeight.w900,
                             ),
@@ -731,7 +810,7 @@ class _WinnerCard extends StatelessWidget {
   }
 }
 
-// ============ STATS BAR (ohne Dauer) ============
+// ============ STATS BAR ============
 class _StatsBar extends StatelessWidget {
   final List<int> top3Throws;
   final double bestAverage;
@@ -742,6 +821,13 @@ class _StatsBar extends StatelessWidget {
   final double gap;
   final double radius;
   final bool isVertical;
+  final Color textDark;
+  final Color textMedium;
+  final Color primary;
+  final Color primaryLight;
+  final Color secondary;
+  final Color accent;
+  final Color cardBg;
 
   const _StatsBar({
     required this.top3Throws,
@@ -753,13 +839,20 @@ class _StatsBar extends StatelessWidget {
     required this.gap,
     required this.radius,
     required this.isVertical,
+    required this.textDark,
+    required this.textMedium,
+    required this.primary,
+    required this.primaryLight,
+    required this.secondary,
+    required this.accent,
+    required this.cardBg,
   });
 
   @override
   Widget build(BuildContext context) {
     final chips = [
-      _StatChipData(Icons.stars_rounded, 'Top Würfe', _formatTop3(), Brand.accent),
-      _StatChipData(Icons.trending_up_rounded, 'Bester Ø', bestAverage.toStringAsFixed(1), Brand.secondary),
+      _StatChipData(Icons.stars_rounded, 'Top Würfe', _formatTop3(), accent),
+      _StatChipData(Icons.trending_up_rounded, 'Bester Ø', bestAverage.toStringAsFixed(1), secondary),
     ];
 
     if (isVertical) {
@@ -769,10 +862,10 @@ class _StatsBar extends StatelessWidget {
           gradient: LinearGradient(
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
-            colors: [Brand.primary.withOpacity(0.08), Brand.primaryLight.withOpacity(0.04)],
+            colors: [primary.withOpacity(0.08), primaryLight.withOpacity(0.04)],
           ),
           borderRadius: BorderRadius.circular(radius),
-          border: Border.all(color: Brand.primary.withOpacity(0.15), width: 1.5),
+          border: Border.all(color: primary.withOpacity(0.15), width: 1.5),
         ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -787,6 +880,9 @@ class _StatsBar extends StatelessWidget {
               labelSize: labelSize,
               valueSize: valueSize,
               pad: pad,
+              textDark: textDark,
+              textMedium: textMedium,
+              cardBg: cardBg,
             ),
           )).toList(),
         ),
@@ -799,10 +895,10 @@ class _StatsBar extends StatelessWidget {
         gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
-          colors: [Brand.primary.withOpacity(0.08), Brand.primaryLight.withOpacity(0.04)],
+          colors: [primary.withOpacity(0.08), primaryLight.withOpacity(0.04)],
         ),
         borderRadius: BorderRadius.circular(radius),
-        border: Border.all(color: Brand.primary.withOpacity(0.15), width: 1.5),
+        border: Border.all(color: primary.withOpacity(0.15), width: 1.5),
       ),
       child: Row(
         children: chips.map((chip) => Expanded(
@@ -817,6 +913,9 @@ class _StatsBar extends StatelessWidget {
               labelSize: labelSize,
               valueSize: valueSize,
               pad: pad,
+              textDark: textDark,
+              textMedium: textMedium,
+              cardBg: cardBg,
             ),
           ),
         )).toList(),
@@ -856,6 +955,9 @@ class _StatChip extends StatelessWidget {
   final double labelSize;
   final double valueSize;
   final double pad;
+  final Color textDark;
+  final Color textMedium;
+  final Color cardBg;
 
   const _StatChip({
     required this.icon,
@@ -866,6 +968,9 @@ class _StatChip extends StatelessWidget {
     required this.labelSize,
     required this.valueSize,
     required this.pad,
+    required this.textDark,
+    required this.textMedium,
+    required this.cardBg,
   });
 
   @override
@@ -873,7 +978,7 @@ class _StatChip extends StatelessWidget {
     return Container(
       padding: EdgeInsets.symmetric(horizontal: pad * 0.5, vertical: pad * 0.4),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: cardBg,
         borderRadius: BorderRadius.circular(12),
         border: Border.all(color: color.withOpacity(0.2), width: 1.5),
       ),
@@ -893,10 +998,10 @@ class _StatChip extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
-                Text(label, style: TextStyle(color: Brand.textMedium, fontSize: labelSize, fontWeight: FontWeight.w600)),
+                Text(label, style: TextStyle(color: textMedium, fontSize: labelSize, fontWeight: FontWeight.w600)),
                 Text(
                   value,
-                  style: TextStyle(color: Brand.textDark, fontSize: valueSize, fontWeight: FontWeight.w800),
+                  style: TextStyle(color: textDark, fontSize: valueSize, fontWeight: FontWeight.w800),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
@@ -919,6 +1024,11 @@ class _OtherPlayersList extends StatelessWidget {
   final double gap;
   final double radius;
   final double labelSize;
+  final Color textDark;
+  final Color textMedium;
+  final Color primary;
+  final Color bgColor;
+  final Color cardBg;
 
   const _OtherPlayersList({
     required this.players,
@@ -929,6 +1039,11 @@ class _OtherPlayersList extends StatelessWidget {
     required this.gap,
     required this.radius,
     required this.labelSize,
+    required this.textDark,
+    required this.textMedium,
+    required this.primary,
+    required this.bgColor,
+    required this.cardBg,
   });
 
   @override
@@ -939,9 +1054,9 @@ class _OtherPlayersList extends StatelessWidget {
 
     return Container(
       decoration: BoxDecoration(
-        color: Colors.white.withOpacity(0.7),
+        color: cardBg.withOpacity(0.7),
         borderRadius: BorderRadius.circular(radius),
-        border: Border.all(color: Colors.white, width: 1.5),
+        border: Border.all(color: cardBg, width: 1.5),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -951,7 +1066,7 @@ class _OtherPlayersList extends StatelessWidget {
             child: Text(
               'Weitere Spieler',
               style: TextStyle(
-                color: Brand.textMedium,
+                color: textMedium,
                 fontSize: labelSize * 0.9,
                 fontWeight: FontWeight.w700,
               ),
@@ -973,6 +1088,9 @@ class _OtherPlayersList extends StatelessWidget {
                   avgSize: avgSize,
                   pad: pad,
                   radius: radius,
+                  textDark: textDark,
+                  primary: primary,
+                  bgColor: bgColor,
                 );
               },
             ),
@@ -991,6 +1109,9 @@ class _PlayerRow extends StatelessWidget {
   final double avgSize;
   final double pad;
   final double radius;
+  final Color textDark;
+  final Color primary;
+  final Color bgColor;
 
   const _PlayerRow({
     required this.player,
@@ -1000,6 +1121,9 @@ class _PlayerRow extends StatelessWidget {
     required this.avgSize,
     required this.pad,
     required this.radius,
+    required this.textDark,
+    required this.primary,
+    required this.bgColor,
   });
 
   Color _getMedalColor() {
@@ -1009,7 +1133,7 @@ class _PlayerRow extends StatelessWidget {
       case 3:
         return const Color(0xFFCD7F32); // Bronze
       default:
-        return Brand.primary;
+        return primary;
     }
   }
 
@@ -1024,7 +1148,7 @@ class _PlayerRow extends StatelessWidget {
     return Container(
       padding: EdgeInsets.all(pad * 0.4),
       decoration: BoxDecoration(
-        color: Brand.bg,
+        color: bgColor,
         borderRadius: BorderRadius.circular(radius * 0.6),
         border: Border.all(color: medalColor.withOpacity(0.3), width: 1.5),
       ),
@@ -1076,7 +1200,7 @@ class _PlayerRow extends StatelessWidget {
             child: Text(
               name,
               style: TextStyle(
-                color: Brand.textDark,
+                color: textDark,
                 fontSize: nameSize,
                 fontWeight: FontWeight.w700,
               ),
@@ -1088,9 +1212,9 @@ class _PlayerRow extends StatelessWidget {
           Container(
             padding: EdgeInsets.symmetric(horizontal: pad * 0.4, vertical: pad * 0.25),
             decoration: BoxDecoration(
-              color: Brand.primary.withOpacity(0.1),
+              color: primary.withOpacity(0.1),
               borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: Brand.primary.withOpacity(0.3), width: 1.5),
+              border: Border.all(color: primary.withOpacity(0.3), width: 1.5),
             ),
             child: Row(
               mainAxisSize: MainAxisSize.min,
@@ -1098,7 +1222,7 @@ class _PlayerRow extends StatelessWidget {
                 Text(
                   'Ø ',
                   style: TextStyle(
-                    color: Brand.primary,
+                    color: primary,
                     fontSize: avgSize * 0.55,
                     fontWeight: FontWeight.w600,
                   ),
@@ -1106,7 +1230,7 @@ class _PlayerRow extends StatelessWidget {
                 Text(
                   avg.toStringAsFixed(1),
                   style: TextStyle(
-                    color: Brand.primary,
+                    color: primary,
                     fontSize: avgSize,
                     fontWeight: FontWeight.w800,
                   ),
@@ -1123,7 +1247,14 @@ class _PlayerRow extends StatelessWidget {
 // ============ EMPTY STATE ============
 class _EmptyState extends StatelessWidget {
   final double radius;
-  const _EmptyState({required this.radius});
+  final Color textLight;
+  final Color textMedium;
+
+  const _EmptyState({
+    required this.radius,
+    required this.textLight,
+    required this.textMedium,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -1136,12 +1267,12 @@ class _EmptyState extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(Icons.search_off_rounded, size: 48, color: Brand.textLight),
+            Icon(Icons.search_off_rounded, size: 48, color: textLight),
             const SizedBox(height: 16),
             Text(
               'Keine Ergebnisse',
               style: TextStyle(
-                color: Brand.textMedium,
+                color: textMedium,
                 fontSize: 16,
                 fontWeight: FontWeight.w600,
               ),
