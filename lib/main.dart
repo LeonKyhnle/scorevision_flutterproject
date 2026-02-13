@@ -84,11 +84,14 @@ class _MyAppState extends State<MyApp> {
               return;
             }
 
+            // gameMode aus den Settings extrahieren
+            final gameMode = settingsMap['gameMode'] as String? ?? 'x01';
+
             final settings = GameSettings(
-              points: settingsMap['startingScore'] ?? settingsMap['points'] ?? 501,
-              checkout: settingsMap['checkout'] ?? 'Double Out',
+              points: settingsMap['startingScore'] ?? settingsMap['points'] ?? (gameMode == 'x01' ? 501 : 0),
+              checkout: settingsMap['checkout'] ?? (gameMode == 'x01' ? 'Double Out' : gameMode == 'shanghai' ? 'Shanghai' : 'Best of 9'),
               bestOfSets: settingsMap['bestOfSets'] ?? 1,
-              legsPerSet: settingsMap['legsPerSet'] ?? 3,
+              legsPerSet: settingsMap['legsPerSet'] ?? (gameMode == 'x01' ? 3 : 1),
             );
 
             final players = playersJson.map((p) {
@@ -100,11 +103,15 @@ class _MyAppState extends State<MyApp> {
               );
             }).toList();
 
-            print('[Main] /game sync: ${players.length} Spieler, ${settings.points} Start');
+            print('[Main] /game sync ($gameMode): ${players.length} Spieler, ${settings.points} Start');
 
             _navigatorKey.currentState?.pushReplacementNamed(
               route,
-              arguments: {'settings': settings, 'players': players},
+              arguments: {
+                'settings': settings,
+                'players': players,
+                'gameMode': gameMode,
+              },
             );
           } catch (e) {
             print('[Main] Fehler beim /game sync: $e');
@@ -175,6 +182,7 @@ class _MyAppState extends State<MyApp> {
 
           final gameSettings = args['settings'] as GameSettings;
           final players = args['players'] as List<PlayerModel>;
+          final gameMode = args['gameMode'] as String? ?? 'x01';
 
           final client = _createClient();
 
@@ -185,6 +193,7 @@ class _MyAppState extends State<MyApp> {
               players: players,
               client: client,
               showDebugControls: _showDebugControls,
+              gameMode: gameMode,
             ),
           );
         }

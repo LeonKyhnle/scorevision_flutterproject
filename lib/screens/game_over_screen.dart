@@ -37,6 +37,33 @@ class _GameOverScreenState extends State<GameOverScreen> with SingleTickerProvid
     super.dispose();
   }
 
+  // ============ MODE HELPERS ============
+  static bool _isRoundMode(String mode) => mode == 'shanghai' || mode == 'bestof9';
+
+  static String _modeLabel(String mode) {
+    switch (mode) {
+      case 'shanghai': return 'Shanghai';
+      case 'bestof9': return 'Best of 9';
+      default: return 'X01';
+    }
+  }
+
+  static List<Color> _modeGradient(String mode) {
+    switch (mode) {
+      case 'shanghai': return [const Color(0xFF10B981), const Color(0xFF059669)];
+      case 'bestof9': return [const Color(0xFF8B5CF6), const Color(0xFF7C3AED)];
+      default: return [const Color(0xFFFFD700), const Color(0xFFFFA500)];
+    }
+  }
+
+  static IconData _modeIcon(String mode) {
+    switch (mode) {
+      case 'shanghai': return Icons.auto_awesome_rounded;
+      case 'bestof9': return Icons.filter_9_plus_rounded;
+      default: return Icons.emoji_events_rounded;
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     // ============ THEME FARBEN ============
@@ -57,23 +84,45 @@ class _GameOverScreenState extends State<GameOverScreen> with SingleTickerProvid
 
     // Match-Stats extrahieren
     final List<dynamic> results = (args['results'] as List<dynamic>? ?? <dynamic>[]);
+    final gameMode = (args['gameMode'] as String?) ?? 'x01';
+    final isRound = _isRoundMode(gameMode);
 
-    // Sortiert nach Durchschnitt absteigend
+    // Sortierung: X01 nach Average, Runden-Modi nach Gesamtpunkten
     final sorted = List<Map<String, dynamic>>.from(
       results.cast<Map<String, dynamic>>(),
-    )..sort((a, b) => ((b['avg'] ?? 0.0) as num).compareTo((a['avg'] ?? 0.0) as num));
+    );
+    if (isRound) {
+      sorted.sort((a, b) => ((b['score'] ?? b['totalPoints'] ?? 0) as num)
+          .compareTo((a['score'] ?? a['totalPoints'] ?? 0) as num));
+    } else {
+      sorted.sort((a, b) => ((b['avg'] ?? 0.0) as num)
+          .compareTo((a['avg'] ?? 0.0) as num));
+    }
 
-    // Beste Stats
-    double bestAverage = sorted.isNotEmpty ? ((sorted[0]['avg'] ?? 0.0) as num).toDouble() : 0.0;
+    // Shanghai-Sofortsieg?
+    final hasShanghaiWin = sorted.any((r) => r['shanghaiWin'] == true);
+
+    // Beste Stats sammeln
+    double bestAverage = 0.0;
+    int highestScore = 0;
+    int roundsPlayed = 0;
     List<int> allBestThrows = [];
     for (final player in sorted) {
+      final avg = ((player['avg'] ?? 0.0) as num).toDouble();
+      if (avg > bestAverage) bestAverage = avg;
+      final score = ((player['score'] ?? player['totalPoints'] ?? 0) as num).toInt();
+      if (score > highestScore) highestScore = score;
+      final rp = ((player['roundsPlayed'] ?? 0) as num).toInt();
+      if (rp > roundsPlayed) roundsPlayed = rp;
       final throws = player['bestThrows'] as List<dynamic>?;
-      if (throws != null) {
-        allBestThrows.addAll(throws.cast<int>());
-      }
+      if (throws != null) allBestThrows.addAll(throws.cast<int>());
     }
     allBestThrows.sort((a, b) => b.compareTo(a));
     final top3Throws = allBestThrows.take(3).toList();
+
+    // Mode colors
+    final modeColors = _modeGradient(gameMode);
+    final modeColor = modeColors[0];
 
     // ============ RESPONSIVE SETUP ============
     final mq = MediaQuery.of(context);
@@ -176,6 +225,14 @@ class _GameOverScreenState extends State<GameOverScreen> with SingleTickerProvid
     // Wide layout
     final isWide = (isDesktop || (isTablet && isLandscape)) && h >= 400;
 
+    // ============ MODE-SPECIFIC HEADER ============
+    final headerTitle = hasShanghaiWin ? 'Shanghai!' : 'Spiel beendet!';
+    final headerSubtitle = hasShanghaiWin
+        ? 'Sofortsieg durch Shanghai'
+        : isRound
+        ? '${_modeLabel(gameMode)} · $roundsPlayed Runden gespielt'
+        : 'Herzlichen Glückwunsch';
+
     return Scaffold(
       backgroundColor: bgColor,
       body: SafeArea(
@@ -195,17 +252,17 @@ class _GameOverScreenState extends State<GameOverScreen> with SingleTickerProvid
                         Container(
                           padding: EdgeInsets.all(iconPad),
                           decoration: BoxDecoration(
-                            gradient: const LinearGradient(colors: [Color(0xFFFFD700), Color(0xFFFFA500)]),
+                            gradient: LinearGradient(colors: modeColors),
                             borderRadius: BorderRadius.circular(iconPad + 4),
                             boxShadow: [
                               BoxShadow(
-                                color: const Color(0xFFFFD700).withOpacity(0.4),
+                                color: modeColor.withOpacity(0.4),
                                 blurRadius: 12,
                                 offset: const Offset(0, 4),
                               ),
                             ],
                           ),
-                          child: Icon(Icons.emoji_events_rounded, color: Colors.white, size: iconSize),
+                          child: Icon(_modeIcon(gameMode), color: Colors.white, size: iconSize),
                         ),
                         SizedBox(width: gap * 0.8),
                         Expanded(
@@ -214,7 +271,7 @@ class _GameOverScreenState extends State<GameOverScreen> with SingleTickerProvid
                             mainAxisSize: MainAxisSize.min,
                             children: [
                               Text(
-                                'Spiel beendet!',
+                                headerTitle,
                                 style: TextStyle(
                                   fontSize: titleSize,
                                   fontWeight: FontWeight.w800,
@@ -222,7 +279,7 @@ class _GameOverScreenState extends State<GameOverScreen> with SingleTickerProvid
                                 ),
                               ),
                               Text(
-                                'Herzlichen Glückwunsch',
+                                headerSubtitle,
                                 style: TextStyle(
                                   fontSize: labelSize * 0.85,
                                   color: textMedium,
@@ -239,65 +296,35 @@ class _GameOverScreenState extends State<GameOverScreen> with SingleTickerProvid
                   Expanded(
                     child: isWide
                         ? _buildWideLayout(
-                      sorted: sorted,
-                      top3Throws: top3Throws,
-                      bestAverage: bestAverage,
-                      pad: pad,
-                      gap: gap,
-                      radius: radius,
-                      winnerAvatarSize: winnerAvatarSize,
-                      winnerNameSize: winnerNameSize,
-                      winnerAvgSize: winnerAvgSize,
-                      playerAvatarSize: playerAvatarSize,
-                      playerNameSize: playerNameSize,
-                      playerAvgSize: playerAvgSize,
-                      statIconSize: statIconSize,
-                      statLabelSize: statLabelSize,
-                      statValueSize: statValueSize,
-                      labelSize: labelSize,
-                      textDark: textDark,
-                      textMedium: textMedium,
-                      textLight: textLight,
-                      primary: primary,
-                      primaryLight: primaryLight,
-                      secondary: secondary,
-                      accent: accent,
-                      cardBg: cardBg,
-                      bgColor: bgColor,
+                      sorted: sorted, top3Throws: top3Throws, bestAverage: bestAverage,
+                      highestScore: highestScore, roundsPlayed: roundsPlayed,
+                      gameMode: gameMode, hasShanghaiWin: hasShanghaiWin,
+                      pad: pad, gap: gap, radius: radius,
+                      winnerAvatarSize: winnerAvatarSize, winnerNameSize: winnerNameSize, winnerAvgSize: winnerAvgSize,
+                      playerAvatarSize: playerAvatarSize, playerNameSize: playerNameSize, playerAvgSize: playerAvgSize,
+                      statIconSize: statIconSize, statLabelSize: statLabelSize, statValueSize: statValueSize, labelSize: labelSize,
+                      textDark: textDark, textMedium: textMedium, textLight: textLight,
+                      primary: primary, primaryLight: primaryLight, secondary: secondary, accent: accent,
+                      cardBg: cardBg, bgColor: bgColor, modeColor: modeColor, modeColors: modeColors,
                     )
                         : _buildNarrowLayout(
-                      sorted: sorted,
-                      top3Throws: top3Throws,
-                      bestAverage: bestAverage,
-                      pad: pad,
-                      gap: gap,
-                      radius: radius,
-                      winnerAvatarSize: winnerAvatarSize,
-                      winnerNameSize: winnerNameSize,
-                      winnerAvgSize: winnerAvgSize,
-                      playerAvatarSize: playerAvatarSize,
-                      playerNameSize: playerNameSize,
-                      playerAvgSize: playerAvgSize,
-                      statIconSize: statIconSize,
-                      statLabelSize: statLabelSize,
-                      statValueSize: statValueSize,
-                      labelSize: labelSize,
-                      textDark: textDark,
-                      textMedium: textMedium,
-                      textLight: textLight,
-                      primary: primary,
-                      primaryLight: primaryLight,
-                      secondary: secondary,
-                      accent: accent,
-                      cardBg: cardBg,
-                      bgColor: bgColor,
+                      sorted: sorted, top3Throws: top3Throws, bestAverage: bestAverage,
+                      highestScore: highestScore, roundsPlayed: roundsPlayed,
+                      gameMode: gameMode, hasShanghaiWin: hasShanghaiWin,
+                      pad: pad, gap: gap, radius: radius,
+                      winnerAvatarSize: winnerAvatarSize, winnerNameSize: winnerNameSize, winnerAvgSize: winnerAvgSize,
+                      playerAvatarSize: playerAvatarSize, playerNameSize: playerNameSize, playerAvgSize: playerAvgSize,
+                      statIconSize: statIconSize, statLabelSize: statLabelSize, statValueSize: statValueSize, labelSize: labelSize,
+                      textDark: textDark, textMedium: textMedium, textLight: textLight,
+                      primary: primary, primaryLight: primaryLight, secondary: secondary, accent: accent,
+                      cardBg: cardBg, bgColor: bgColor, modeColor: modeColor, modeColors: modeColors,
                     ),
                   ),
 
                   SizedBox(height: gap),
 
                   // ===== BUTTONS =====
-                  _buildButtons(buttonPad, buttonFontSize, buttonIconSize, radius, gap, textDark, primary, primaryLight, cardBg),
+                  _buildButtons(buttonPad, buttonFontSize, buttonIconSize, radius, gap, textDark, primary, primaryLight, cardBg, modeColor, modeColors),
                 ],
               ),
             ),
@@ -307,96 +334,38 @@ class _GameOverScreenState extends State<GameOverScreen> with SingleTickerProvid
     );
   }
 
+  // ============ WIDE LAYOUT (Desktop / Tablet Landscape) ============
   Widget _buildWideLayout({
     required List<Map<String, dynamic>> sorted,
-    required List<int> top3Throws,
-    required double bestAverage,
-    required double pad,
-    required double gap,
-    required double radius,
-    required double winnerAvatarSize,
-    required double winnerNameSize,
-    required double winnerAvgSize,
-    required double playerAvatarSize,
-    required double playerNameSize,
-    required double playerAvgSize,
-    required double statIconSize,
-    required double statLabelSize,
-    required double statValueSize,
-    required double labelSize,
-    required Color textDark,
-    required Color textMedium,
-    required Color textLight,
-    required Color primary,
-    required Color primaryLight,
-    required Color secondary,
-    required Color accent,
-    required Color cardBg,
-    required Color bgColor,
+    required List<int> top3Throws, required double bestAverage,
+    required int highestScore, required int roundsPlayed,
+    required String gameMode, required bool hasShanghaiWin,
+    required double pad, required double gap, required double radius,
+    required double winnerAvatarSize, required double winnerNameSize, required double winnerAvgSize,
+    required double playerAvatarSize, required double playerNameSize, required double playerAvgSize,
+    required double statIconSize, required double statLabelSize, required double statValueSize, required double labelSize,
+    required Color textDark, required Color textMedium, required Color textLight,
+    required Color primary, required Color primaryLight, required Color secondary, required Color accent,
+    required Color cardBg, required Color bgColor, required Color modeColor, required List<Color> modeColors,
   }) {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // Left: Winner Card
         Expanded(
           flex: 3,
           child: sorted.isNotEmpty
-              ? _WinnerCard(
-            player: sorted[0],
-            avatarSize: winnerAvatarSize,
-            nameSize: winnerNameSize,
-            avgSize: winnerAvgSize,
-            pad: pad,
-            radius: radius,
-            scaleAnim: _scaleAnim,
-            textDark: textDark,
-            primary: primary,
-          )
+              ? _WinnerCard(player: sorted[0], gameMode: gameMode, hasShanghaiWin: hasShanghaiWin, avatarSize: winnerAvatarSize, nameSize: winnerNameSize, avgSize: winnerAvgSize, pad: pad, radius: radius, scaleAnim: _scaleAnim, textDark: textDark, primary: primary, modeColor: modeColor, modeColors: modeColors)
               : _EmptyState(radius: radius, textLight: textLight, textMedium: textMedium),
         ),
         SizedBox(width: gap),
-        // Right: Stats + Other Players
         Expanded(
           flex: 2,
           child: Column(
             children: [
-              // Stats Bar
-              _StatsBar(
-                top3Throws: top3Throws,
-                bestAverage: bestAverage,
-                iconSize: statIconSize,
-                labelSize: statLabelSize,
-                valueSize: statValueSize,
-                pad: pad,
-                gap: gap,
-                radius: radius,
-                isVertical: true,
-                textDark: textDark,
-                textMedium: textMedium,
-                primary: primary,
-                primaryLight: primaryLight,
-                secondary: secondary,
-                accent: accent,
-                cardBg: cardBg,
-              ),
+              _StatsBar(top3Throws: top3Throws, bestAverage: bestAverage, highestScore: highestScore, roundsPlayed: roundsPlayed, gameMode: gameMode, hasShanghaiWin: hasShanghaiWin, iconSize: statIconSize, labelSize: statLabelSize, valueSize: statValueSize, pad: pad, gap: gap, radius: radius, isVertical: true, textDark: textDark, textMedium: textMedium, primary: primary, primaryLight: primaryLight, secondary: secondary, accent: accent, cardBg: cardBg, modeColor: modeColor),
               SizedBox(height: gap),
-              // Other Players
               Expanded(
-                child: _OtherPlayersList(
-                  players: sorted.length > 1 ? sorted.sublist(1) : [],
-                  avatarSize: playerAvatarSize,
-                  nameSize: playerNameSize,
-                  avgSize: playerAvgSize,
-                  pad: pad,
-                  gap: gap,
-                  radius: radius,
-                  labelSize: labelSize,
-                  textDark: textDark,
-                  textMedium: textMedium,
-                  primary: primary,
-                  bgColor: bgColor,
-                  cardBg: cardBg,
-                ),
+                child: _OtherPlayersList(players: sorted.length > 1 ? sorted.sublist(1) : [], gameMode: gameMode, avatarSize: playerAvatarSize, nameSize: playerNameSize, avgSize: playerAvgSize, pad: pad, gap: gap, radius: radius, labelSize: labelSize, textDark: textDark, textMedium: textMedium, primary: primary, bgColor: bgColor, cardBg: cardBg, modeColor: modeColor),
               ),
             ],
           ),
@@ -405,98 +374,42 @@ class _GameOverScreenState extends State<GameOverScreen> with SingleTickerProvid
     );
   }
 
+  // ============ NARROW LAYOUT (Phone / Tablet Portrait) ============
   Widget _buildNarrowLayout({
     required List<Map<String, dynamic>> sorted,
-    required List<int> top3Throws,
-    required double bestAverage,
-    required double pad,
-    required double gap,
-    required double radius,
-    required double winnerAvatarSize,
-    required double winnerNameSize,
-    required double winnerAvgSize,
-    required double playerAvatarSize,
-    required double playerNameSize,
-    required double playerAvgSize,
-    required double statIconSize,
-    required double statLabelSize,
-    required double statValueSize,
-    required double labelSize,
-    required Color textDark,
-    required Color textMedium,
-    required Color textLight,
-    required Color primary,
-    required Color primaryLight,
-    required Color secondary,
-    required Color accent,
-    required Color cardBg,
-    required Color bgColor,
+    required List<int> top3Throws, required double bestAverage,
+    required int highestScore, required int roundsPlayed,
+    required String gameMode, required bool hasShanghaiWin,
+    required double pad, required double gap, required double radius,
+    required double winnerAvatarSize, required double winnerNameSize, required double winnerAvgSize,
+    required double playerAvatarSize, required double playerNameSize, required double playerAvgSize,
+    required double statIconSize, required double statLabelSize, required double statValueSize, required double labelSize,
+    required Color textDark, required Color textMedium, required Color textLight,
+    required Color primary, required Color primaryLight, required Color secondary, required Color accent,
+    required Color cardBg, required Color bgColor, required Color modeColor, required List<Color> modeColors,
   }) {
     return Column(
       children: [
-        // Stats Bar (horizontal)
-        _StatsBar(
-          top3Throws: top3Throws,
-          bestAverage: bestAverage,
-          iconSize: statIconSize,
-          labelSize: statLabelSize,
-          valueSize: statValueSize,
-          pad: pad,
-          gap: gap,
-          radius: radius,
-          isVertical: false,
-          textDark: textDark,
-          textMedium: textMedium,
-          primary: primary,
-          primaryLight: primaryLight,
-          secondary: secondary,
-          accent: accent,
-          cardBg: cardBg,
-        ),
+        _StatsBar(top3Throws: top3Throws, bestAverage: bestAverage, highestScore: highestScore, roundsPlayed: roundsPlayed, gameMode: gameMode, hasShanghaiWin: hasShanghaiWin, iconSize: statIconSize, labelSize: statLabelSize, valueSize: statValueSize, pad: pad, gap: gap, radius: radius, isVertical: false, textDark: textDark, textMedium: textMedium, primary: primary, primaryLight: primaryLight, secondary: secondary, accent: accent, cardBg: cardBg, modeColor: modeColor),
         SizedBox(height: gap),
-        // Winner Card
         Expanded(
           flex: 3,
           child: sorted.isNotEmpty
-              ? _WinnerCard(
-            player: sorted[0],
-            avatarSize: winnerAvatarSize,
-            nameSize: winnerNameSize,
-            avgSize: winnerAvgSize,
-            pad: pad,
-            radius: radius,
-            scaleAnim: _scaleAnim,
-            textDark: textDark,
-            primary: primary,
-          )
+              ? _WinnerCard(player: sorted[0], gameMode: gameMode, hasShanghaiWin: hasShanghaiWin, avatarSize: winnerAvatarSize, nameSize: winnerNameSize, avgSize: winnerAvgSize, pad: pad, radius: radius, scaleAnim: _scaleAnim, textDark: textDark, primary: primary, modeColor: modeColor, modeColors: modeColors)
               : _EmptyState(radius: radius, textLight: textLight, textMedium: textMedium),
         ),
         SizedBox(height: gap),
-        // Other Players
         if (sorted.length > 1)
           Expanded(
             flex: 2,
-            child: _OtherPlayersList(
-              players: sorted.sublist(1),
-              avatarSize: playerAvatarSize,
-              nameSize: playerNameSize,
-              avgSize: playerAvgSize,
-              pad: pad,
-              gap: gap,
-              radius: radius,
-              labelSize: labelSize,
-              textDark: textDark,
-              textMedium: textMedium,
-              primary: primary,
-              bgColor: bgColor,
-              cardBg: cardBg,
-            ),
+            child: _OtherPlayersList(players: sorted.sublist(1), gameMode: gameMode, avatarSize: playerAvatarSize, nameSize: playerNameSize, avgSize: playerAvgSize, pad: pad, gap: gap, radius: radius, labelSize: labelSize, textDark: textDark, textMedium: textMedium, primary: primary, bgColor: bgColor, cardBg: cardBg, modeColor: modeColor),
           ),
       ],
     );
   }
 
-  Widget _buildButtons(double buttonPad, double buttonFontSize, double buttonIconSize, double radius, double gap, Color textDark, Color primary, Color primaryLight, Color cardBg) {
+  // ============ BUTTONS ============
+  Widget _buildButtons(double buttonPad, double buttonFontSize, double buttonIconSize, double radius, double gap, Color textDark, Color primary, Color primaryLight, Color cardBg, Color modeColor, List<Color> modeColors) {
     return Row(
       children: [
         // Home Button
@@ -505,13 +418,7 @@ class _GameOverScreenState extends State<GameOverScreen> with SingleTickerProvid
             decoration: BoxDecoration(
               color: cardBg,
               borderRadius: BorderRadius.circular(radius),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withOpacity(0.06),
-                  blurRadius: 14,
-                  offset: const Offset(0, 5),
-                ),
-              ],
+              boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.06), blurRadius: 14, offset: const Offset(0, 5))],
             ),
             child: Material(
               color: Colors.transparent,
@@ -528,14 +435,7 @@ class _GameOverScreenState extends State<GameOverScreen> with SingleTickerProvid
                     children: [
                       Icon(Icons.home_rounded, size: buttonIconSize, color: textDark),
                       SizedBox(width: gap * 0.4),
-                      Text(
-                        'Start',
-                        style: TextStyle(
-                          color: textDark,
-                          fontSize: buttonFontSize,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
+                      Text('Start', style: TextStyle(color: textDark, fontSize: buttonFontSize, fontWeight: FontWeight.w600)),
                     ],
                   ),
                 ),
@@ -544,24 +444,14 @@ class _GameOverScreenState extends State<GameOverScreen> with SingleTickerProvid
           ),
         ),
         SizedBox(width: gap),
-        // New Game Button
+        // Neues Spiel Button – Mode-Farben
         Expanded(
           flex: 2,
           child: Container(
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(radius),
-              gradient: LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [primary, primaryLight],
-              ),
-              boxShadow: [
-                BoxShadow(
-                  color: primary.withOpacity(0.4),
-                  blurRadius: 20,
-                  offset: const Offset(0, 10),
-                ),
-              ],
+              gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: modeColors),
+              boxShadow: [BoxShadow(color: modeColor.withOpacity(0.4), blurRadius: 20, offset: const Offset(0, 10))],
             ),
             child: Material(
               color: Colors.transparent,
@@ -578,21 +468,11 @@ class _GameOverScreenState extends State<GameOverScreen> with SingleTickerProvid
                     children: [
                       Container(
                         padding: EdgeInsets.all(buttonIconSize * 0.3),
-                        decoration: BoxDecoration(
-                          color: Colors.white.withOpacity(0.25),
-                          shape: BoxShape.circle,
-                        ),
+                        decoration: BoxDecoration(color: Colors.white.withOpacity(0.25), shape: BoxShape.circle),
                         child: Icon(Icons.play_arrow_rounded, size: buttonIconSize, color: Colors.white),
                       ),
                       SizedBox(width: gap * 0.5),
-                      Text(
-                        'Neues Spiel',
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontSize: buttonFontSize,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
+                      Text('Neues Spiel', style: TextStyle(color: Colors.white, fontSize: buttonFontSize, fontWeight: FontWeight.w700)),
                     ],
                   ),
                 ),
@@ -608,6 +488,8 @@ class _GameOverScreenState extends State<GameOverScreen> with SingleTickerProvid
 // ============ WINNER CARD ============
 class _WinnerCard extends StatelessWidget {
   final Map<String, dynamic> player;
+  final String gameMode;
+  final bool hasShanghaiWin;
   final double avatarSize;
   final double nameSize;
   final double avgSize;
@@ -616,25 +498,30 @@ class _WinnerCard extends StatelessWidget {
   final Animation<double> scaleAnim;
   final Color textDark;
   final Color primary;
+  final Color modeColor;
+  final List<Color> modeColors;
 
   const _WinnerCard({
-    required this.player,
-    required this.avatarSize,
-    required this.nameSize,
-    required this.avgSize,
-    required this.pad,
-    required this.radius,
-    required this.scaleAnim,
-    required this.textDark,
-    required this.primary,
+    required this.player, required this.gameMode, required this.hasShanghaiWin,
+    required this.avatarSize, required this.nameSize, required this.avgSize,
+    required this.pad, required this.radius, required this.scaleAnim,
+    required this.textDark, required this.primary, required this.modeColor, required this.modeColors,
   });
+
+  bool get _isRound => gameMode == 'shanghai' || gameMode == 'bestof9';
 
   @override
   Widget build(BuildContext context) {
     final name = (player['name'] as String?) ?? 'Gewinner';
     final avg = ((player['avg'] ?? 0.0) as num).toDouble();
+    final totalPoints = ((player['score'] ?? player['totalPoints'] ?? 0) as num).toInt();
     final avatarIndex = (player['avatarIndex'] as int?) ?? 0;
     final avatar = AvatarData.avatars[avatarIndex.clamp(0, AvatarData.avatars.length - 1)];
+    final isShanghaiWinner = player['shanghaiWin'] == true;
+
+    // Card color: mode-specific
+    final accentColor = _isRound ? modeColor : const Color(0xFFFFD700);
+    final accentColor2 = _isRound ? modeColors.last : const Color(0xFFFFA500);
 
     return ScaleTransition(
       scale: scaleAnim,
@@ -643,55 +530,32 @@ class _WinnerCard extends StatelessWidget {
           gradient: LinearGradient(
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
-            colors: [
-              const Color(0xFFFFD700).withOpacity(0.15),
-              const Color(0xFFFFA500).withOpacity(0.08),
-            ],
+            colors: [accentColor.withOpacity(0.15), accentColor2.withOpacity(0.08)],
           ),
           borderRadius: BorderRadius.circular(radius),
-          border: Border.all(color: const Color(0xFFFFD700).withOpacity(0.4), width: 2),
-          boxShadow: [
-            BoxShadow(
-              color: const Color(0xFFFFD700).withOpacity(0.2),
-              blurRadius: 30,
-              offset: const Offset(0, 10),
-            ),
-          ],
+          border: Border.all(color: accentColor.withOpacity(0.4), width: 2),
+          boxShadow: [BoxShadow(color: accentColor.withOpacity(0.2), blurRadius: 30, offset: const Offset(0, 10))],
         ),
         child: Stack(
           children: [
             // Background decorations
             Positioned(
-              top: -20,
-              right: -20,
+              top: -20, right: -20,
               child: Container(
-                width: 100,
-                height: 100,
+                width: 100, height: 100,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
-                  gradient: RadialGradient(
-                    colors: [
-                      const Color(0xFFFFD700).withOpacity(0.3),
-                      const Color(0xFFFFD700).withOpacity(0.0),
-                    ],
-                  ),
+                  gradient: RadialGradient(colors: [accentColor.withOpacity(0.3), accentColor.withOpacity(0.0)]),
                 ),
               ),
             ),
             Positioned(
-              bottom: -30,
-              left: -30,
+              bottom: -30, left: -30,
               child: Container(
-                width: 120,
-                height: 120,
+                width: 120, height: 120,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
-                  gradient: RadialGradient(
-                    colors: [
-                      const Color(0xFFFFA500).withOpacity(0.2),
-                      const Color(0xFFFFA500).withOpacity(0.0),
-                    ],
-                  ),
+                  gradient: RadialGradient(colors: [accentColor2.withOpacity(0.2), accentColor2.withOpacity(0.0)]),
                 ),
               ),
             ),
@@ -702,103 +566,100 @@ class _WinnerCard extends StatelessWidget {
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    // Crown
+                    // Crown / Mode icon
                     Icon(
-                      Icons.workspace_premium_rounded,
-                      color: const Color(0xFFFFD700),
+                      isShanghaiWinner ? Icons.auto_awesome : Icons.workspace_premium_rounded,
+                      color: accentColor,
                       size: avatarSize * 0.5,
                     ),
                     SizedBox(height: pad * 0.3),
                     // Avatar
                     Container(
-                      width: avatarSize,
-                      height: avatarSize,
+                      width: avatarSize, height: avatarSize,
                       decoration: BoxDecoration(
                         color: avatar.color.withOpacity(0.15),
                         shape: BoxShape.circle,
                         border: Border.all(color: avatar.color, width: 4),
-                        boxShadow: [
-                          BoxShadow(
-                            color: avatar.color.withOpacity(0.4),
-                            blurRadius: 20,
-                            offset: const Offset(0, 8),
-                          ),
-                        ],
+                        boxShadow: [BoxShadow(color: avatar.color.withOpacity(0.4), blurRadius: 20, offset: const Offset(0, 8))],
                       ),
-                      child: Center(
-                        child: Icon(avatar.icon, color: avatar.color, size: avatarSize * 0.55),
-                      ),
+                      child: Center(child: Icon(avatar.icon, color: avatar.color, size: avatarSize * 0.55)),
                     ),
                     SizedBox(height: pad * 0.5),
-                    // 1. Platz Badge
+                    // Badge
                     Container(
                       padding: EdgeInsets.symmetric(horizontal: pad * 0.7, vertical: pad * 0.25),
                       decoration: BoxDecoration(
-                        gradient: const LinearGradient(colors: [Color(0xFFFFD700), Color(0xFFFFA500)]),
+                        gradient: LinearGradient(colors: [accentColor, accentColor2]),
                         borderRadius: BorderRadius.circular(20),
-                        boxShadow: [
-                          BoxShadow(
-                            color: const Color(0xFFFFD700).withOpacity(0.4),
-                            blurRadius: 8,
-                            offset: const Offset(0, 2),
-                          ),
-                        ],
+                        boxShadow: [BoxShadow(color: accentColor.withOpacity(0.4), blurRadius: 8, offset: const Offset(0, 2))],
                       ),
                       child: Text(
-                        '🏆 1. Platz',
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontSize: nameSize * 0.45,
-                          fontWeight: FontWeight.w800,
-                        ),
+                        isShanghaiWinner ? '✨ Shanghai!' : '🏆 1. Platz',
+                        style: TextStyle(color: Colors.white, fontSize: nameSize * 0.45, fontWeight: FontWeight.w800),
                       ),
                     ),
                     SizedBox(height: pad * 0.3),
                     // Name
                     Text(
                       name,
-                      style: TextStyle(
-                        color: textDark,
-                        fontSize: nameSize,
-                        fontWeight: FontWeight.w900,
-                        letterSpacing: -0.5,
-                      ),
+                      style: TextStyle(color: textDark, fontSize: nameSize, fontWeight: FontWeight.w900, letterSpacing: -0.5),
                       textAlign: TextAlign.center,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
                     SizedBox(height: pad * 0.4),
-                    // Average
-                    Container(
-                      padding: EdgeInsets.symmetric(horizontal: pad * 0.8, vertical: pad * 0.4),
-                      decoration: BoxDecoration(
-                        color: Colors.white.withOpacity(0.7),
-                        borderRadius: BorderRadius.circular(14),
-                        border: Border.all(color: primary.withOpacity(0.3), width: 2),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            'Ø',
-                            style: TextStyle(
-                              color: primary,
-                              fontSize: avgSize * 0.45,
-                              fontWeight: FontWeight.w700,
+                    // Score display – MODE-SPECIFIC
+                    if (_isRound) ...[
+                      // Round modes: Total points prominently
+                      Container(
+                        padding: EdgeInsets.symmetric(horizontal: pad * 0.8, vertical: pad * 0.4),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withOpacity(0.7),
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(color: modeColor.withOpacity(0.3), width: 2),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(Icons.star_rounded, color: modeColor, size: avgSize * 0.4),
+                            SizedBox(width: pad * 0.25),
+                            Text(
+                              '$totalPoints',
+                              style: TextStyle(color: modeColor, fontSize: avgSize, fontWeight: FontWeight.w900),
                             ),
-                          ),
-                          SizedBox(width: pad * 0.25),
-                          Text(
-                            avg.toStringAsFixed(1),
-                            style: TextStyle(
-                              color: primary,
-                              fontSize: avgSize,
-                              fontWeight: FontWeight.w900,
+                            SizedBox(width: pad * 0.2),
+                            Text(
+                              'Punkte',
+                              style: TextStyle(color: modeColor.withOpacity(0.7), fontSize: avgSize * 0.35, fontWeight: FontWeight.w700),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
-                    ),
+                      SizedBox(height: pad * 0.25),
+                      // Average smaller underneath
+                      Text(
+                        'Ø ${avg.toStringAsFixed(1)} pro Runde',
+                        style: TextStyle(color: textDark.withOpacity(0.5), fontSize: nameSize * 0.45, fontWeight: FontWeight.w600),
+                      ),
+                    ] else ...[
+                      // X01: Average prominently
+                      Container(
+                        padding: EdgeInsets.symmetric(horizontal: pad * 0.8, vertical: pad * 0.4),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withOpacity(0.7),
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(color: primary.withOpacity(0.3), width: 2),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text('Ø', style: TextStyle(color: primary, fontSize: avgSize * 0.45, fontWeight: FontWeight.w700)),
+                            SizedBox(width: pad * 0.25),
+                            Text(avg.toStringAsFixed(1), style: TextStyle(color: primary, fontSize: avgSize, fontWeight: FontWeight.w900)),
+                          ],
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               ),
@@ -814,6 +675,10 @@ class _WinnerCard extends StatelessWidget {
 class _StatsBar extends StatelessWidget {
   final List<int> top3Throws;
   final double bestAverage;
+  final int highestScore;
+  final int roundsPlayed;
+  final String gameMode;
+  final bool hasShanghaiWin;
   final double iconSize;
   final double labelSize;
   final double valueSize;
@@ -828,62 +693,54 @@ class _StatsBar extends StatelessWidget {
   final Color secondary;
   final Color accent;
   final Color cardBg;
+  final Color modeColor;
 
   const _StatsBar({
-    required this.top3Throws,
-    required this.bestAverage,
-    required this.iconSize,
-    required this.labelSize,
-    required this.valueSize,
-    required this.pad,
-    required this.gap,
-    required this.radius,
-    required this.isVertical,
-    required this.textDark,
-    required this.textMedium,
-    required this.primary,
-    required this.primaryLight,
-    required this.secondary,
-    required this.accent,
-    required this.cardBg,
+    required this.top3Throws, required this.bestAverage,
+    required this.highestScore, required this.roundsPlayed,
+    required this.gameMode, required this.hasShanghaiWin,
+    required this.iconSize, required this.labelSize, required this.valueSize,
+    required this.pad, required this.gap, required this.radius, required this.isVertical,
+    required this.textDark, required this.textMedium,
+    required this.primary, required this.primaryLight, required this.secondary, required this.accent,
+    required this.cardBg, required this.modeColor,
   });
+
+  bool get _isRound => gameMode == 'shanghai' || gameMode == 'bestof9';
 
   @override
   Widget build(BuildContext context) {
-    final chips = [
-      _StatChipData(Icons.stars_rounded, 'Top Würfe', _formatTop3(), accent),
-      _StatChipData(Icons.trending_up_rounded, 'Bester Ø', bestAverage.toStringAsFixed(1), secondary),
-    ];
+    // Mode-specific stats chips
+    final List<_StatChipData> chips;
+
+    if (_isRound) {
+      chips = [
+        _StatChipData(Icons.emoji_events_rounded, 'Höchste Punkte', '$highestScore', modeColor),
+        _StatChipData(Icons.repeat_rounded, 'Runden', '$roundsPlayed', const Color(0xFF3B82F6)),
+        if (hasShanghaiWin) _StatChipData(Icons.auto_awesome, 'Shanghai!', 'S + D + T', const Color(0xFFEF4444)),
+      ];
+    } else {
+      chips = [
+        _StatChipData(Icons.stars_rounded, 'Top Würfe', _formatTop3(), accent),
+        _StatChipData(Icons.trending_up_rounded, 'Bester Ø', bestAverage.toStringAsFixed(1), secondary),
+      ];
+    }
+
+    final borderColor = _isRound ? modeColor : primary;
 
     if (isVertical) {
       return Container(
         padding: EdgeInsets.all(pad * 0.6),
         decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: [primary.withOpacity(0.08), primaryLight.withOpacity(0.04)],
-          ),
+          gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [borderColor.withOpacity(0.08), borderColor.withOpacity(0.04)]),
           borderRadius: BorderRadius.circular(radius),
-          border: Border.all(color: primary.withOpacity(0.15), width: 1.5),
+          border: Border.all(color: borderColor.withOpacity(0.15), width: 1.5),
         ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: chips.map((chip) => Padding(
             padding: EdgeInsets.symmetric(vertical: gap * 0.2),
-            child: _StatChip(
-              icon: chip.icon,
-              label: chip.label,
-              value: chip.value,
-              color: chip.color,
-              iconSize: iconSize,
-              labelSize: labelSize,
-              valueSize: valueSize,
-              pad: pad,
-              textDark: textDark,
-              textMedium: textMedium,
-              cardBg: cardBg,
-            ),
+            child: _StatChip(icon: chip.icon, label: chip.label, value: chip.value, color: chip.color, iconSize: iconSize, labelSize: labelSize, valueSize: valueSize, pad: pad, textDark: textDark, textMedium: textMedium, cardBg: cardBg),
           )).toList(),
         ),
       );
@@ -892,31 +749,15 @@ class _StatsBar extends StatelessWidget {
     return Container(
       padding: EdgeInsets.all(pad * 0.5),
       decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [primary.withOpacity(0.08), primaryLight.withOpacity(0.04)],
-        ),
+        gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [borderColor.withOpacity(0.08), borderColor.withOpacity(0.04)]),
         borderRadius: BorderRadius.circular(radius),
-        border: Border.all(color: primary.withOpacity(0.15), width: 1.5),
+        border: Border.all(color: borderColor.withOpacity(0.15), width: 1.5),
       ),
       child: Row(
         children: chips.map((chip) => Expanded(
           child: Padding(
             padding: EdgeInsets.symmetric(horizontal: gap * 0.2),
-            child: _StatChip(
-              icon: chip.icon,
-              label: chip.label,
-              value: chip.value,
-              color: chip.color,
-              iconSize: iconSize,
-              labelSize: labelSize,
-              valueSize: valueSize,
-              pad: pad,
-              textDark: textDark,
-              textMedium: textMedium,
-              cardBg: cardBg,
-            ),
+            child: _StatChip(icon: chip.icon, label: chip.label, value: chip.value, color: chip.color, iconSize: iconSize, labelSize: labelSize, valueSize: valueSize, pad: pad, textDark: textDark, textMedium: textMedium, cardBg: cardBg),
           ),
         )).toList(),
       ),
@@ -960,17 +801,9 @@ class _StatChip extends StatelessWidget {
   final Color cardBg;
 
   const _StatChip({
-    required this.icon,
-    required this.label,
-    required this.value,
-    required this.color,
-    required this.iconSize,
-    required this.labelSize,
-    required this.valueSize,
-    required this.pad,
-    required this.textDark,
-    required this.textMedium,
-    required this.cardBg,
+    required this.icon, required this.label, required this.value, required this.color,
+    required this.iconSize, required this.labelSize, required this.valueSize,
+    required this.pad, required this.textDark, required this.textMedium, required this.cardBg,
   });
 
   @override
@@ -986,10 +819,7 @@ class _StatChip extends StatelessWidget {
         children: [
           Container(
             padding: EdgeInsets.all(pad * 0.25),
-            decoration: BoxDecoration(
-              color: color.withOpacity(0.12),
-              borderRadius: BorderRadius.circular(8),
-            ),
+            decoration: BoxDecoration(color: color.withOpacity(0.12), borderRadius: BorderRadius.circular(8)),
             child: Icon(icon, color: color, size: iconSize),
           ),
           SizedBox(width: pad * 0.4),
@@ -999,12 +829,7 @@ class _StatChip extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Text(label, style: TextStyle(color: textMedium, fontSize: labelSize, fontWeight: FontWeight.w600)),
-                Text(
-                  value,
-                  style: TextStyle(color: textDark, fontSize: valueSize, fontWeight: FontWeight.w800),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
+                Text(value, style: TextStyle(color: textDark, fontSize: valueSize, fontWeight: FontWeight.w800), maxLines: 1, overflow: TextOverflow.ellipsis),
               ],
             ),
           ),
@@ -1017,6 +842,7 @@ class _StatChip extends StatelessWidget {
 // ============ OTHER PLAYERS LIST ============
 class _OtherPlayersList extends StatelessWidget {
   final List<Map<String, dynamic>> players;
+  final String gameMode;
   final double avatarSize;
   final double nameSize;
   final double avgSize;
@@ -1029,28 +855,19 @@ class _OtherPlayersList extends StatelessWidget {
   final Color primary;
   final Color bgColor;
   final Color cardBg;
+  final Color modeColor;
 
   const _OtherPlayersList({
-    required this.players,
-    required this.avatarSize,
-    required this.nameSize,
-    required this.avgSize,
-    required this.pad,
-    required this.gap,
-    required this.radius,
-    required this.labelSize,
-    required this.textDark,
-    required this.textMedium,
-    required this.primary,
-    required this.bgColor,
-    required this.cardBg,
+    required this.players, required this.gameMode,
+    required this.avatarSize, required this.nameSize, required this.avgSize,
+    required this.pad, required this.gap, required this.radius, required this.labelSize,
+    required this.textDark, required this.textMedium, required this.primary,
+    required this.bgColor, required this.cardBg, required this.modeColor,
   });
 
   @override
   Widget build(BuildContext context) {
-    if (players.isEmpty) {
-      return const SizedBox.shrink();
-    }
+    if (players.isEmpty) return const SizedBox.shrink();
 
     return Container(
       decoration: BoxDecoration(
@@ -1063,14 +880,7 @@ class _OtherPlayersList extends StatelessWidget {
         children: [
           Padding(
             padding: EdgeInsets.fromLTRB(pad, pad * 0.6, pad, pad * 0.3),
-            child: Text(
-              'Weitere Spieler',
-              style: TextStyle(
-                color: textMedium,
-                fontSize: labelSize * 0.9,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
+            child: Text('Weitere Spieler', style: TextStyle(color: textMedium, fontSize: labelSize * 0.9, fontWeight: FontWeight.w700)),
           ),
           Expanded(
             child: ListView.separated(
@@ -1080,18 +890,7 @@ class _OtherPlayersList extends StatelessWidget {
               itemBuilder: (context, index) {
                 final player = players[index];
                 final rank = index + 2;
-                return _PlayerRow(
-                  player: player,
-                  rank: rank,
-                  avatarSize: avatarSize,
-                  nameSize: nameSize,
-                  avgSize: avgSize,
-                  pad: pad,
-                  radius: radius,
-                  textDark: textDark,
-                  primary: primary,
-                  bgColor: bgColor,
-                );
+                return _PlayerRow(player: player, rank: rank, gameMode: gameMode, avatarSize: avatarSize, nameSize: nameSize, avgSize: avgSize, pad: pad, radius: radius, textDark: textDark, primary: primary, bgColor: bgColor, modeColor: modeColor);
               },
             ),
           ),
@@ -1104,6 +903,7 @@ class _OtherPlayersList extends StatelessWidget {
 class _PlayerRow extends StatelessWidget {
   final Map<String, dynamic> player;
   final int rank;
+  final String gameMode;
   final double avatarSize;
   final double nameSize;
   final double avgSize;
@@ -1112,28 +912,22 @@ class _PlayerRow extends StatelessWidget {
   final Color textDark;
   final Color primary;
   final Color bgColor;
+  final Color modeColor;
 
   const _PlayerRow({
-    required this.player,
-    required this.rank,
-    required this.avatarSize,
-    required this.nameSize,
-    required this.avgSize,
-    required this.pad,
-    required this.radius,
-    required this.textDark,
-    required this.primary,
-    required this.bgColor,
+    required this.player, required this.rank, required this.gameMode,
+    required this.avatarSize, required this.nameSize, required this.avgSize,
+    required this.pad, required this.radius, required this.textDark,
+    required this.primary, required this.bgColor, required this.modeColor,
   });
+
+  bool get _isRound => gameMode == 'shanghai' || gameMode == 'bestof9';
 
   Color _getMedalColor() {
     switch (rank) {
-      case 2:
-        return const Color(0xFFC0C0C0); // Silver
-      case 3:
-        return const Color(0xFFCD7F32); // Bronze
-      default:
-        return primary;
+      case 2: return const Color(0xFFC0C0C0);
+      case 3: return const Color(0xFFCD7F32);
+      default: return _isRound ? modeColor : primary;
     }
   }
 
@@ -1141,9 +935,11 @@ class _PlayerRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final name = (player['name'] as String?) ?? 'Spieler';
     final avg = ((player['avg'] ?? 0.0) as num).toDouble();
+    final totalPoints = ((player['score'] ?? player['totalPoints'] ?? 0) as num).toInt();
     final avatarIndex = (player['avatarIndex'] as int?) ?? 0;
     final avatar = AvatarData.avatars[avatarIndex.clamp(0, AvatarData.avatars.length - 1)];
     final medalColor = _getMedalColor();
+    final scoreColor = _isRound ? modeColor : primary;
 
     return Container(
       padding: EdgeInsets.all(pad * 0.4),
@@ -1156,85 +952,51 @@ class _PlayerRow extends StatelessWidget {
         children: [
           // Rank Badge
           Container(
-            width: avatarSize * 0.65,
-            height: avatarSize * 0.65,
+            width: avatarSize * 0.65, height: avatarSize * 0.65,
             decoration: BoxDecoration(
-              color: medalColor,
-              shape: BoxShape.circle,
-              boxShadow: [
-                BoxShadow(
-                  color: medalColor.withOpacity(0.4),
-                  blurRadius: 6,
-                  offset: const Offset(0, 2),
-                ),
-              ],
+              color: medalColor, shape: BoxShape.circle,
+              boxShadow: [BoxShadow(color: medalColor.withOpacity(0.4), blurRadius: 6, offset: const Offset(0, 2))],
             ),
-            child: Center(
-              child: Text(
-                '$rank',
-                style: TextStyle(
-                  color: Colors.white,
-                  fontSize: nameSize * 0.85,
-                  fontWeight: FontWeight.w900,
-                ),
-              ),
-            ),
+            child: Center(child: Text('$rank', style: TextStyle(color: Colors.white, fontSize: nameSize * 0.85, fontWeight: FontWeight.w900))),
           ),
           SizedBox(width: pad * 0.4),
           // Avatar
           Container(
-            width: avatarSize,
-            height: avatarSize,
+            width: avatarSize, height: avatarSize,
             decoration: BoxDecoration(
               color: avatar.color.withOpacity(0.12),
               borderRadius: BorderRadius.circular(avatarSize * 0.3),
               border: Border.all(color: avatar.color.withOpacity(0.5), width: 2),
             ),
-            child: Center(
-              child: Icon(avatar.icon, color: avatar.color, size: avatarSize * 0.55),
-            ),
+            child: Center(child: Icon(avatar.icon, color: avatar.color, size: avatarSize * 0.55)),
           ),
           SizedBox(width: pad * 0.4),
           // Name
           Expanded(
-            child: Text(
-              name,
-              style: TextStyle(
-                color: textDark,
-                fontSize: nameSize,
-                fontWeight: FontWeight.w700,
-              ),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
+            child: Text(name, style: TextStyle(color: textDark, fontSize: nameSize, fontWeight: FontWeight.w700), maxLines: 1, overflow: TextOverflow.ellipsis),
           ),
-          // Average
+          // Score: Points for round modes, Average for X01
           Container(
             padding: EdgeInsets.symmetric(horizontal: pad * 0.4, vertical: pad * 0.25),
             decoration: BoxDecoration(
-              color: primary.withOpacity(0.1),
+              color: scoreColor.withOpacity(0.1),
               borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: primary.withOpacity(0.3), width: 1.5),
+              border: Border.all(color: scoreColor.withOpacity(0.3), width: 1.5),
             ),
-            child: Row(
+            child: _isRound
+                ? Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Text(
-                  'Ø ',
-                  style: TextStyle(
-                    color: primary,
-                    fontSize: avgSize * 0.55,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                Text(
-                  avg.toStringAsFixed(1),
-                  style: TextStyle(
-                    color: primary,
-                    fontSize: avgSize,
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
+                Icon(Icons.star_rounded, color: scoreColor, size: avgSize * 0.55),
+                SizedBox(width: pad * 0.15),
+                Text('$totalPoints', style: TextStyle(color: scoreColor, fontSize: avgSize, fontWeight: FontWeight.w800)),
+              ],
+            )
+                : Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text('Ø ', style: TextStyle(color: scoreColor, fontSize: avgSize * 0.55, fontWeight: FontWeight.w600)),
+                Text(avg.toStringAsFixed(1), style: TextStyle(color: scoreColor, fontSize: avgSize, fontWeight: FontWeight.w800)),
               ],
             ),
           ),
@@ -1250,33 +1012,19 @@ class _EmptyState extends StatelessWidget {
   final Color textLight;
   final Color textMedium;
 
-  const _EmptyState({
-    required this.radius,
-    required this.textLight,
-    required this.textMedium,
-  });
+  const _EmptyState({required this.radius, required this.textLight, required this.textMedium});
 
   @override
   Widget build(BuildContext context) {
     return Container(
-      decoration: BoxDecoration(
-        color: Colors.white.withOpacity(0.5),
-        borderRadius: BorderRadius.circular(radius),
-      ),
+      decoration: BoxDecoration(color: Colors.white.withOpacity(0.5), borderRadius: BorderRadius.circular(radius)),
       child: Center(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             Icon(Icons.search_off_rounded, size: 48, color: textLight),
             const SizedBox(height: 16),
-            Text(
-              'Keine Ergebnisse',
-              style: TextStyle(
-                color: textMedium,
-                fontSize: 16,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
+            Text('Keine Ergebnisse', style: TextStyle(color: textMedium, fontSize: 16, fontWeight: FontWeight.w600)),
           ],
         ),
       ),

@@ -6,6 +6,7 @@ import 'pi_client_base.dart';
 
 /// Fake Pi-Client für Development/Testing ohne echten Raspberry Pi
 /// Simuliert automatische Würfe und komplettes Spiel
+/// Unterstützt X01, Shanghai und Best of 9 Modi
 class FakePiClient implements PiClientBase {
   @override
   PlayerUpdate? onPlayerUpdate;
@@ -29,7 +30,7 @@ class FakePiClient implements PiClientBase {
   bool get isConnected => _isConnected;
 
   bool _isConnected = false;
-  bool _isDisposed = false;  // NEU: Verhindert Aktionen nach dispose
+  bool _isDisposed = false;
   Timer? _autoThrowTimer;
   List<Map<String, dynamic>> _players = [];
   final Map<String, _PlayerState> _playerStates = {};
@@ -45,7 +46,16 @@ class FakePiClient implements PiClientBase {
   int _bestOfSets = 1;
   int _legsPerSet = 3;
 
-  // Leg/Set Tracking
+  // === Game Mode ===
+  String _gameMode = 'x01'; // 'x01', 'shanghai', 'bestof9'
+  int _currentRound = 1;
+  int get _maxRounds => _gameMode == 'shanghai' ? 20 : _gameMode == 'bestof9' ? 9 : 0;
+  bool get _isRoundMode => _gameMode == 'shanghai' || _gameMode == 'bestof9';
+
+  // Shanghai: S/D/T Tracking pro Spieler für aktuelle Runde
+  final Map<String, Set<String>> _shanghaiHits = {};
+
+  // Leg/Set Tracking (nur X01)
   final Map<String, int> _setsWon = {};
   final Map<String, int> _legsWon = {};
 
@@ -69,18 +79,32 @@ class FakePiClient implements PiClientBase {
     if (_isDisposed) return;
 
     _players = roster;
-    _startingScore = startingScore ?? 501;
     _checkout = checkout ?? 'Double Out';
     _bestOfSets = bestOfSets ?? 1;
     _legsPerSet = legsPerSet ?? 3;
 
+    // === Modus erkennen aus checkout ===
+    if (_checkout == 'Shanghai') {
+      _gameMode = 'shanghai';
+      _startingScore = 0; // Punkte werden addiert
+    } else if (_checkout == 'Best of 9') {
+      _gameMode = 'bestof9';
+      _startingScore = 0; // Punkte werden addiert
+    } else {
+      _gameMode = 'x01';
+      _startingScore = startingScore ?? 501;
+    }
+
     print('[FakePiClient] 📋 Roster empfangen: ${roster.length} Spieler');
-    print('  └─ Score: $_startingScore, Checkout: $_checkout');
-    print('  └─ Best-of-$_bestOfSets Sets, $_legsPerSet Legs/Set');
+    print('  └─ Modus: $_gameMode, Score: $_startingScore, Checkout: $_checkout');
+    if (_gameMode == 'x01') {
+      print('  └─ Best-of-$_bestOfSets Sets, $_legsPerSet Legs/Set');
+    } else {
+      print('  └─ $_maxRounds Runden');
+    }
 
     _initializeGame();
 
-    // FIX: Warte kurz bevor Auto-Play startet, damit UI bereit ist
     await Future.delayed(const Duration(milliseconds: 100));
 
     if (!_isDisposed) {
@@ -92,8 +116,10 @@ class FakePiClient implements PiClientBase {
     _playerStates.clear();
     _setsWon.clear();
     _legsWon.clear();
+    _shanghaiHits.clear();
     _bustInProgress = false;
     _matchStartTime = DateTime.now();
+    _currentRound = 1;
 
     for (final p in _players) {
       final id = p['id'] as String;
@@ -104,16 +130,18 @@ class FakePiClient implements PiClientBase {
       );
       _setsWon[id] = 0;
       _legsWon[id] = 0;
+
+      if (_gameMode == 'shanghai') {
+        _shanghaiHits[id] = {};
+      }
     }
 
     _activeIndex = 0;
     _throwsInTurn = 0;
 
-    // FIX: Sende initiale Updates für ALLE Spieler
     _sendInitialUpdates();
   }
 
-  /// NEU: Sendet initiale Updates für alle Spieler
   void _sendInitialUpdates() {
     if (_isDisposed) return;
 
@@ -125,7 +153,7 @@ class FakePiClient implements PiClientBase {
       _sendPlayerUpdate(id, state, 0.0, active: isActive);
     }
 
-    print('[FakePiClient] ✓ Initiale Updates für ${_players.length} Spieler gesendet');
+    print('[FakePiClient] ✓ Initiale Updates für ${_players.length} Spieler gesendet (Modus: $_gameMode)');
   }
 
   void _startAutoPlay() {
@@ -139,42 +167,52 @@ class FakePiClient implements PiClientBase {
     });
   }
 
+  // ──────────────────────────────────────
+  // WURF-SIMULATION: Dispatcher nach Modus
+  // ──────────────────────────────────────
+
   void _simulateThrow() {
     if (_players.isEmpty || _bustInProgress || _isDisposed) return;
 
+    if (_isRoundMode) {
+      _simulateRoundThrow();
+    } else {
+      _simulateX01Throw();
+    }
+  }
+
+  // ──────────────────────────────────────
+  // X01-MODUS: Countdown, Bust, Legs/Sets
+  // ──────────────────────────────────────
+
+  void _simulateX01Throw() {
     final activeId = _players[_activeIndex]['id'] as String;
     final state = _playerStates[activeId]!;
 
-    // Simuliere einen Wurf
-    final dartValue = _generateDartValue(state.score);
+    final dartValue = _generateX01DartValue(state.score);
     final newScore = state.score - dartValue;
 
     // Bust-Check
     bool isBust = false;
 
     if (newScore < 0) {
-      isBust = true; // Überworfen
+      isBust = true;
     } else if (newScore == 1 && _checkout == 'Double Out') {
-      isBust = true; // Score 1 ist unmöglich bei Double Out (kein D0.5)
+      isBust = true;
     } else if (newScore == 0 && _checkout == 'Double Out') {
-      // Bei Double Out muss der letzte Wurf ein Doppel sein!
-      bool isValidDouble = (dartValue == 50) || // Bull
-          (dartValue % 2 == 0 && dartValue >= 2 && dartValue <= 40); // D1-D20
+      bool isValidDouble = (dartValue == 50) ||
+          (dartValue % 2 == 0 && dartValue >= 2 && dartValue <= 40);
       if (!isValidDouble) {
-        isBust = true; // Nicht mit Doppel beendet!
+        isBust = true;
       }
     }
 
     if (isBust) {
-      print('[FakePiClient] 🚫 BUST! Player $activeId - würde auf $newScore kommen (Dart: ${_formatDart(dartValue)})');
+      print('[FakePiClient] 🚫 BUST! Player $activeId - würde auf $newScore kommen');
 
       _bustInProgress = true;
       _autoThrowTimer?.cancel();
 
-      // FIX: Score NICHT zurücksetzen, nur Würfe
-      // Der Score bleibt wie vor dem Bust-Wurf
-
-      // Reset turn throws only
       state.lastThree = ['—', '—', '—'];
       state.currentSum = 0;
       state.currentDarts = 0;
@@ -183,17 +221,15 @@ class FakePiClient implements PiClientBase {
       final avg = state.totalDarts > 0 ? (state.totalSum / state.totalDarts * 3) : 0.0;
       _sendPlayerUpdate(activeId, state, avg, active: true);
 
-      // Warte kurz, dann zeige Dialog
       Future.delayed(const Duration(milliseconds: 500), () {
         if (_isDisposed) return;
         if (_bustInProgress) {
           onBust?.call(activeId);
 
-          // Dialog bleibt 3 Sekunden, dann kann man mit M wechseln
           Future.delayed(const Duration(seconds: 3), () {
             if (_isDisposed) return;
             _bustInProgress = false;
-            _throwsInTurn = 3; // Wichtig! Damit M funktioniert
+            _throwsInTurn = 3;
             print('[FakePiClient] ⏸️  BUST beendet - Drücke Taste M für Spielerwechsel');
           });
         }
@@ -209,21 +245,11 @@ class FakePiClient implements PiClientBase {
     state.totalSum += dartValue;
     state.totalDarts++;
 
-    // Track beste Würfe
-    state.bestThrows.add(dartValue);
-    state.bestThrows.sort((a, b) => b.compareTo(a));
-    if (state.bestThrows.length > 3) {
-      state.bestThrows = state.bestThrows.sublist(0, 3);
-    }
-
-    // Update lastThree
+    _updateBestThrows(state, dartValue);
     state.lastThree[_throwsInTurn] = _formatDart(dartValue);
     _throwsInTurn++;
 
-    // Berechne Average (über alle Legs)
     final avg = state.totalDarts > 0 ? (state.totalSum / state.totalDarts * 3) : 0.0;
-
-    // Sende Update SOFORT - so werden Würfe einzeln angezeigt
     _sendPlayerUpdate(activeId, state, avg, active: true);
 
     // Leg gewonnen?
@@ -236,62 +262,228 @@ class FakePiClient implements PiClientBase {
     // Nach 3 Würfen: Stoppe und warte auf Taste M
     if (_throwsInTurn >= 3) {
       _autoThrowTimer?.cancel();
-      print('[FakePiClient] ⏸️  3 Würfe abgeschlossen - Drücke Taste M für Spielerwechsel');
+      print('[FakePiClient] ⏸️  3 Würfe abgeschlossen - Drücke Taste M');
     }
   }
 
-  int _generateDartValue(int remainingScore) {
-    // Intelligentere Würfe basierend auf verbleibendem Score
-    if (remainingScore <= 60) {
-      // Finish-Versuch
-      if (_checkout == 'Double Out') {
-        // Double Out: Muss mit Doppel enden!
-        if (remainingScore == 50) {
-          // Bull (Doppel-Bull = 50)
-          return _random.nextInt(100) < 30 ? 50 : _random.nextInt(20) + 1;
+  // ────────────────────────────────────────────────
+  // RUNDEN-MODUS: Shanghai & Best of 9 (Punkte addieren)
+  // ────────────────────────────────────────────────
+
+  void _simulateRoundThrow() {
+    final activeId = _players[_activeIndex]['id'] as String;
+    final state = _playerStates[activeId]!;
+
+    int dartValue;
+    String dartLabel;
+
+    if (_gameMode == 'shanghai') {
+      final result = _generateShanghaiDart(_currentRound);
+      dartValue = result['value'] as int;
+      dartLabel = result['label'] as String;
+
+      // SDT-Tracking
+      if (dartValue > 0) {
+        final multiplier = result['multiplier'] as String;
+        _shanghaiHits[activeId] ??= {};
+        _shanghaiHits[activeId]!.add(multiplier);
+      }
+    } else {
+      // Best of 9: alle Felder zählen
+      dartValue = _generateBestOf9DartValue();
+      dartLabel = _formatDart(dartValue);
+    }
+
+    // Punkte ADDIEREN (kein Bust möglich!)
+    state.score += dartValue;
+    state.currentSum += dartValue;
+    state.currentDarts++;
+    state.totalSum += dartValue;
+    state.totalDarts++;
+
+    _updateBestThrows(state, dartValue);
+    state.lastThree[_throwsInTurn] = dartLabel;
+    _throwsInTurn++;
+
+    final avg = state.totalDarts > 0 ? (state.totalSum / state.totalDarts * 3) : 0.0;
+    _sendPlayerUpdate(activeId, state, avg, active: true);
+
+    print('[FakePiClient] 🎯 [$_gameMode R$_currentRound] $activeId: $dartLabel (+$dartValue) → Gesamt: ${state.score}');
+
+    // Shanghai: Prüfe Sofortsieg nach jedem Wurf
+    if (_gameMode == 'shanghai' && _throwsInTurn >= 1) {
+      final hits = _shanghaiHits[activeId] ?? {};
+      if (hits.contains('S') && hits.contains('D') && hits.contains('T')) {
+        _autoThrowTimer?.cancel();
+        print('[FakePiClient] 🀄 SHANGHAI! Sofortsieg für $activeId in Runde $_currentRound!');
+        _handleRoundGameOver(shanghaiWinner: activeId);
+        return;
+      }
+    }
+
+    // Nach 3 Würfen: Stoppe und warte auf Taste M
+    if (_throwsInTurn >= 3) {
+      _autoThrowTimer?.cancel();
+      print('[FakePiClient] ⏸️  3 Würfe abgeschlossen (Runde $_currentRound/$_maxRounds) - Drücke Taste M');
+    }
+  }
+
+  /// Shanghai: Generiert einen Wurf auf die Zielzahl der aktuellen Runde
+  Map<String, dynamic> _generateShanghaiDart(int targetNum) {
+    final roll = _random.nextInt(100);
+
+    if (roll < 25) {
+      // 25% Miss (anderes Feld getroffen)
+      return {'value': 0, 'label': '0', 'multiplier': ''};
+    } else if (roll < 55) {
+      // 30% Single
+      return {'value': targetNum, 'label': 'S$targetNum', 'multiplier': 'S'};
+    } else if (roll < 80) {
+      // 25% Double
+      return {'value': targetNum * 2, 'label': 'D$targetNum', 'multiplier': 'D'};
+    } else {
+      // 20% Triple
+      return {'value': targetNum * 3, 'label': 'T$targetNum', 'multiplier': 'T'};
+    }
+  }
+
+  /// Best of 9: Generiert einen beliebigen Wurf (alle Felder zählen)
+  int _generateBestOf9DartValue() {
+    final roll = _random.nextInt(100);
+    if (roll < 5) return 0; // 5% Miss
+    if (roll < 10) return 25; // 5% Single Bull
+    if (roll < 13) return 50; // 3% Bull
+    if (roll < 40) return (_random.nextInt(20) + 1); // 27% Single
+    if (roll < 70) return (_random.nextInt(20) + 1) * 2; // 30% Double
+    return (_random.nextInt(20) + 1) * 3; // 30% Triple
+  }
+
+  // ─────────────────────────
+  // SPIELER-WECHSEL
+  // ─────────────────────────
+
+  void _nextPlayer() {
+    if (_isDisposed) return;
+
+    final oldId = _players[_activeIndex]['id'] as String;
+    final oldState = _playerStates[oldId]!;
+
+    // Würfe des alten Spielers zurücksetzen
+    oldState.lastThree = ['—', '—', '—'];
+    oldState.currentSum = 0;
+    oldState.currentDarts = 0;
+
+    final avgOld = oldState.totalDarts > 0
+        ? (oldState.totalSum / oldState.totalDarts * 3)
+        : 0.0;
+    _sendPlayerUpdate(oldId, oldState, avgOld, active: false);
+
+    // Nächster Spieler
+    _throwsInTurn = 0;
+    _bustInProgress = false;
+    _activeIndex = (_activeIndex + 1) % _players.length;
+
+    // === Runden-Modus: Rundenende wenn wir zu Spieler 0 zurückkehren ===
+    if (_isRoundMode && _activeIndex == 0) {
+      _currentRound++;
+      print('[FakePiClient] 🔄 Runde $_currentRound / $_maxRounds');
+
+      // Alle Runden gespielt?
+      if (_currentRound > _maxRounds) {
+        print('[FakePiClient] 🏁 Alle $_maxRounds Runden gespielt!');
+        _handleRoundGameOver();
+        return;
+      }
+
+      // Shanghai: SDT-Hits für neue Runde zurücksetzen
+      if (_gameMode == 'shanghai') {
+        for (final p in _players) {
+          _shanghaiHits[p['id'] as String] = {};
         }
-        if (remainingScore % 2 == 0 && remainingScore >= 2 && remainingScore <= 40) {
-          // Doppel möglich (D1-D20)
-          return _random.nextInt(100) < 30 ? remainingScore : _random.nextInt(20) + 1;
-        }
-        // Score ungerade oder zu hoch für direktes Doppel
-        // Versuche auf gerades Score zu kommen
-        if (remainingScore % 2 == 1) {
-          // Ungerade → Single werfen um auf gerade zu kommen
-          return _random.nextInt(100) < 50 ? 1 : _random.nextInt(20) + 1;
-        } else if (remainingScore > 40) {
-          // Gerade aber > 40 → Setup für Doppel
-          final setupScore = remainingScore - (_random.nextInt(10) + 1) * 2; // Z.B. 50 → 32 (D16)
-          if (setupScore > 0 && setupScore % 2 == 0 && setupScore <= 40) {
-            return remainingScore - setupScore;
-          }
-        }
-        // Fallback: normaler Wurf
-        return _random.nextInt(20) + 1;
-      } else {
-        // Any Out / Single Out - versuche direktes Finish
-        if (remainingScore <= 60) {
-          return _random.nextInt(100) < 30 ? remainingScore : _random.nextInt(20) + 1;
+        print('[FakePiClient] 🎯 Shanghai Runde $_currentRound - Ziel: $_currentRound');
+      }
+    }
+
+    // Nächsten Spieler aktivieren
+    final nextId = _players[_activeIndex]['id'] as String;
+    final nextState = _playerStates[nextId]!;
+
+    nextState.lastThree = ['—', '—', '—'];
+    nextState.currentSum = 0;
+    nextState.currentDarts = 0;
+
+    final avgNew = nextState.totalDarts > 0
+        ? (nextState.totalSum / nextState.totalDarts * 3)
+        : 0.0;
+    _sendPlayerUpdate(nextId, nextState, avgNew, active: true);
+
+    print('[FakePiClient] 👤 Spielerwechsel: $oldId → $nextId');
+  }
+
+  // ─────────────────────────
+  // GAME OVER (Runden-Modi)
+  // ─────────────────────────
+
+  void _handleRoundGameOver({String? shanghaiWinner}) {
+    if (_isDisposed) return;
+    _autoThrowTimer?.cancel();
+
+    final matchDuration = DateTime.now().difference(_matchStartTime);
+
+    // Ermittle Gewinner: höchste Punktzahl oder Shanghai-Sofortsieg
+    String? winnerId = shanghaiWinner;
+    if (winnerId == null) {
+      // Höchste Punktzahl gewinnt
+      int maxScore = -1;
+      for (final p in _players) {
+        final id = p['id'] as String;
+        final score = _playerStates[id]!.score;
+        if (score > maxScore) {
+          maxScore = score;
+          winnerId = id;
         }
       }
     }
 
-    // Normale Würfe (noch weit vom Finish)
-    final roll = _random.nextInt(100);
-    if (roll < 5) return 0; // 5% Miss
-    if (roll < 15) return _random.nextInt(20) + 1; // 10% Single
-    if (roll < 50) return (_random.nextInt(20) + 1) * 3; // 35% Triple
-    return (_random.nextInt(20) + 1); // 50% normaler Treffer
+    final results = _players.map((p) {
+      final id = p['id'] as String;
+      final state = _playerStates[id]!;
+      final avg = state.totalDarts > 0 ? (state.totalSum / state.totalDarts * 3) : 0.0;
+
+      return {
+        'id': id,
+        'name': p['name'],
+        'avg': avg,
+        'sum': state.totalSum,
+        'darts': state.totalDarts,
+        'score': state.score, // Gesamtpunkte
+        'setsWon': id == winnerId ? 1 : 0, // Gewinner markieren
+        'bestThrows': state.bestThrows,
+        'duration': matchDuration.inMinutes,
+        'durationSeconds': matchDuration.inSeconds % 60,
+        // Runden-spezifische Daten
+        'gameMode': _gameMode,
+        'roundsPlayed': _currentRound > _maxRounds ? _maxRounds : _currentRound,
+        'totalPoints': state.score,
+        if (shanghaiWinner != null) 'shanghaiWin': id == shanghaiWinner,
+      };
+    }).toList();
+
+    print('[FakePiClient] 🎮 GAME OVER ($_gameMode)!');
+    if (shanghaiWinner != null) {
+      final winnerName = _players.firstWhere((p) => p['id'] == shanghaiWinner)['name'];
+      print('  └─ 🀄 Shanghai-Sofortsieg: $winnerName in Runde $_currentRound!');
+    }
+    for (final r in results) {
+      print('  └─ ${r['name']}: ${r['totalPoints']} Punkte, Ø ${(r['avg'] as double).toStringAsFixed(1)}');
+    }
+
+    onGameOver?.call(results);
   }
 
-  String _formatDart(int value) {
-    if (value == 0) return '0';
-    if (value == 50) return '50';
-    if (value == 25) return '25';
-    if (value % 3 == 0 && value <= 60) return 'T${value ~/ 3}';
-    if (value % 2 == 0 && value <= 40) return 'D${value ~/ 2}';
-    return 'S$value';
-  }
+  // ─────────────────────────
+  // X01: Leg/Set/Game Over
+  // ─────────────────────────
 
   void _handleLegWon(String playerId) {
     if (_isDisposed) return;
@@ -303,16 +495,11 @@ class FakePiClient implements PiClientBase {
 
     onLegWon?.call(playerId, _legsWon[playerId]!, legsNeeded);
 
-    // Set gewonnen?
     if (_legsWon[playerId]! >= legsNeeded) {
-      // Warte kurz, dann sende set_won
       Future.delayed(const Duration(milliseconds: 500), () {
-        if (!_isDisposed) {
-          _handleSetWon(playerId);
-        }
+        if (!_isDisposed) _handleSetWon(playerId);
       });
     }
-    // Sonst: Warte auf sendLegConfirmed() um neues Leg zu starten
   }
 
   void _handleSetWon(String playerId) {
@@ -324,17 +511,12 @@ class FakePiClient implements PiClientBase {
     print('[FakePiClient] 🏆 Player $playerId gewinnt Set! (${_setsWon[playerId]}/$setsNeeded)');
 
     onSetWon?.call(playerId, _setsWon[playerId]!, setsNeeded);
-
-    // Game Over wird in sendSetConfirmed() geprüft
-    // Sonst: Warte auf sendSetConfirmed() um neues Set zu starten
   }
 
-  void _handleGameOver() {
+  void _handleX01GameOver() {
     if (_isDisposed) return;
-
     _autoThrowTimer?.cancel();
 
-    // Match-Dauer berechnen
     final matchDuration = DateTime.now().difference(_matchStartTime);
 
     final results = _players.map((p) {
@@ -351,90 +533,71 @@ class FakePiClient implements PiClientBase {
         'score': state.score,
         'setsWon': _setsWon[id] ?? 0,
         'bestThrows': state.bestThrows,
-        // Match-Stats direkt in jedes Result einfügen
         'duration': matchDuration.inMinutes,
         'durationSeconds': matchDuration.inSeconds % 60,
+        'gameMode': 'x01',
       };
     }).toList();
 
-    print('[FakePiClient] 🎮 GAME OVER! Ergebnisse:');
+    print('[FakePiClient] 🎮 GAME OVER (X01)!');
     for (final r in results) {
-      print('  └─ ${r['name']}: Ø ${r['avg'].toStringAsFixed(1)}, Sets: ${r['setsWon']}');
+      print('  └─ ${r['name']}: Ø ${(r['avg'] as double).toStringAsFixed(1)}, Sets: ${r['setsWon']}');
     }
 
     onGameOver?.call(results);
   }
 
-  void _startNewLeg() {
-    if (_isDisposed) return;
+  // ─────────────────────────
+  // HELPER
+  // ─────────────────────────
 
-    print('[FakePiClient] 🔄 Starte neues Leg...');
-
-    // Reset alle Spieler-Scores für neues Leg
-    for (final p in _players) {
-      final id = p['id'] as String;
-      final state = _playerStates[id]!;
-      state.score = _startingScore;
-      state.currentSum = 0;
-      state.currentDarts = 0;
-      state.lastThree = ['—', '—', '—'];
+  void _updateBestThrows(_PlayerState state, int dartValue) {
+    state.bestThrows.add(dartValue);
+    state.bestThrows.sort((a, b) => b.compareTo(a));
+    if (state.bestThrows.length > 3) {
+      state.bestThrows = state.bestThrows.sublist(0, 3);
     }
-
-    _activeIndex = 0;
-    _throwsInTurn = 0;
-    _bustInProgress = false;
-
-    // FIX: Sende Updates für ALLE Spieler nach Leg-Reset
-    _sendInitialUpdates();
   }
 
-  void _startNewSet() {
-    if (_isDisposed) return;
-
-    print('[FakePiClient] 🔄 Starte neues Set...');
-
-    // Reset Legs für neues Set
-    for (final p in _players) {
-      _legsWon[p['id']] = 0;
+  int _generateX01DartValue(int remainingScore) {
+    if (remainingScore <= 60) {
+      if (_checkout == 'Double Out') {
+        if (remainingScore == 50) {
+          return _random.nextInt(100) < 30 ? 50 : _random.nextInt(20) + 1;
+        }
+        if (remainingScore % 2 == 0 && remainingScore >= 2 && remainingScore <= 40) {
+          return _random.nextInt(100) < 30 ? remainingScore : _random.nextInt(20) + 1;
+        }
+        if (remainingScore % 2 == 1) {
+          return _random.nextInt(100) < 50 ? 1 : _random.nextInt(20) + 1;
+        } else if (remainingScore > 40) {
+          final setupScore = remainingScore - (_random.nextInt(10) + 1) * 2;
+          if (setupScore > 0 && setupScore % 2 == 0 && setupScore <= 40) {
+            return remainingScore - setupScore;
+          }
+        }
+        return _random.nextInt(20) + 1;
+      } else {
+        if (remainingScore <= 60) {
+          return _random.nextInt(100) < 30 ? remainingScore : _random.nextInt(20) + 1;
+        }
+      }
     }
 
-    _startNewLeg();
+    final roll = _random.nextInt(100);
+    if (roll < 5) return 0;
+    if (roll < 15) return _random.nextInt(20) + 1;
+    if (roll < 50) return (_random.nextInt(20) + 1) * 3;
+    return (_random.nextInt(20) + 1);
   }
 
-  void _nextPlayer() {
-    if (_isDisposed) return;
-
-    final oldId = _players[_activeIndex]['id'] as String;
-    final oldState = _playerStates[oldId]!;
-
-    // WICHTIG: Erst Würfe des alten Spielers zurücksetzen UND Update senden
-    oldState.lastThree = ['—', '—', '—'];
-    oldState.currentSum = 0;
-    oldState.currentDarts = 0;
-
-    final avgOld = oldState.totalDarts > 0
-        ? (oldState.totalSum / oldState.totalDarts * 3)
-        : 0.0;
-    _sendPlayerUpdate(oldId, oldState, avgOld, active: false);
-
-    // Dann zum nächsten Spieler wechseln
-    _throwsInTurn = 0;
-    _bustInProgress = false;
-    _activeIndex = (_activeIndex + 1) % _players.length;
-    final nextId = _players[_activeIndex]['id'] as String;
-    final nextState = _playerStates[nextId]!;
-
-    // Reset und sende Update für neuen aktiven Spieler
-    nextState.lastThree = ['—', '—', '—'];
-    nextState.currentSum = 0;
-    nextState.currentDarts = 0;
-
-    final avgNew = nextState.totalDarts > 0
-        ? (nextState.totalSum / nextState.totalDarts * 3)
-        : 0.0;
-    _sendPlayerUpdate(nextId, nextState, avgNew, active: true);
-
-    print('[FakePiClient] 👤 Spielerwechsel: $oldId → $nextId');
+  String _formatDart(int value) {
+    if (value == 0) return '0';
+    if (value == 50) return '50';
+    if (value == 25) return '25';
+    if (value % 3 == 0 && value <= 60 && value > 0) return 'T${value ~/ 3}';
+    if (value % 2 == 0 && value <= 40 && value > 0) return 'D${value ~/ 2}';
+    return 'S$value';
   }
 
   void _sendPlayerUpdate(String playerId, _PlayerState state, double avg, {required bool active}) {
@@ -452,6 +615,47 @@ class FakePiClient implements PiClientBase {
     onPlayerUpdate?.call(playerId, stats);
   }
 
+  // ─────────────────────────
+  // X01: Leg Neustart
+  // ─────────────────────────
+
+  void _startNewLeg() {
+    if (_isDisposed) return;
+
+    print('[FakePiClient] 🔄 Starte neues Leg...');
+
+    for (final p in _players) {
+      final id = p['id'] as String;
+      final state = _playerStates[id]!;
+      state.score = _startingScore;
+      state.currentSum = 0;
+      state.currentDarts = 0;
+      state.lastThree = ['—', '—', '—'];
+    }
+
+    _activeIndex = 0;
+    _throwsInTurn = 0;
+    _bustInProgress = false;
+
+    _sendInitialUpdates();
+  }
+
+  void _startNewSet() {
+    if (_isDisposed) return;
+
+    print('[FakePiClient] 🔄 Starte neues Set...');
+
+    for (final p in _players) {
+      _legsWon[p['id']] = 0;
+    }
+
+    _startNewLeg();
+  }
+
+  // ─────────────────────────
+  // API-METHODEN
+  // ─────────────────────────
+
   @override
   Future<void> sendActive(String playerId) async {
     if (_isDisposed) return;
@@ -463,7 +667,6 @@ class FakePiClient implements PiClientBase {
       _throwsInTurn = 0;
       _bustInProgress = false;
 
-      // Sende Updates für alle Spieler
       for (int i = 0; i < _players.length; i++) {
         final id = _players[i]['id'] as String;
         final state = _playerStates[id]!;
@@ -485,51 +688,34 @@ class FakePiClient implements PiClientBase {
   Future<void> sendCorrection(String playerId, String value) async {
     if (_isDisposed) return;
 
+    // Korrekturen nur für X01 (bei Runden-Modi sind Würfe additiv ohne Bust-Risiko)
+    if (_isRoundMode) {
+      print('[FakePiClient] ℹ️  Korrekturen im $_gameMode-Modus nicht unterstützt');
+      return;
+    }
+
     print('[FakePiClient] ✏️  Korrektur für $playerId: $value');
 
     final state = _playerStates[playerId];
-    if (state == null) {
-      print('[FakePiClient] ⚠️  Spieler $playerId nicht gefunden');
-      return;
-    }
+    if (state == null) return;
 
-    // Parse "index:value" Format (z.B. "0:T20", "1:D16", "2:0")
     final parts = value.split(':');
-    if (parts.length != 2) {
-      print('[FakePiClient] ⚠️  Ungültiges Format: $value (erwartet "index:value")');
-      return;
-    }
+    if (parts.length != 2) return;
 
     final throwIndex = int.tryParse(parts[0]);
     final dartString = parts[1];
 
-    if (throwIndex == null || throwIndex < 0 || throwIndex > 2) {
-      print('[FakePiClient] ⚠️  Ungültiger Index: ${parts[0]}');
-      return;
-    }
+    if (throwIndex == null || throwIndex < 0 || throwIndex > 2) return;
 
-    // Parse den neuen Wurf-Wert
     final newDartValue = _parseDartValue(dartString);
-    if (newDartValue == null) {
-      print('[FakePiClient] ⚠️  Ungültiger Wurf-Wert: $dartString');
-      return;
-    }
+    if (newDartValue == null) return;
 
-    // Hole den alten Wurf-Wert an diesem Index
     final oldDartString = state.lastThree[throwIndex];
-    if (oldDartString == '—') {
-      print('[FakePiClient] ⚠️  Kein Wurf an Index $throwIndex zum Korrigieren');
-      return;
-    }
+    if (oldDartString == '—') return;
 
     final oldDartValue = _parseDartValue(oldDartString) ?? 0;
-
-    // Berechne die Differenz
     final difference = newDartValue - oldDartValue;
 
-    print('[FakePiClient] 🔄 Ändere Wurf ${throwIndex + 1}: $oldDartString ($oldDartValue) → $dartString ($newDartValue), Diff: $difference');
-
-    // Update Score
     final newScore = state.score - difference;
 
     // Bust-Check
@@ -541,40 +727,27 @@ class FakePiClient implements PiClientBase {
     } else if (newScore == 0 && _checkout == 'Double Out') {
       bool isValidDouble = (newDartValue == 50) ||
           (newDartValue % 2 == 0 && newDartValue >= 2 && newDartValue <= 40);
-      if (!isValidDouble) {
-        isBust = true;
-      }
+      if (!isValidDouble) isBust = true;
     }
 
     if (isBust) {
-      print('[FakePiClient] 🚫 Korrektur würde zu BUST führen (Score: $newScore)');
       onBust?.call(playerId);
-
-      // Reset turn
       state.lastThree = ['—', '—', '—'];
       state.currentSum = 0;
       state.currentDarts = 0;
-
       final avg = state.totalDarts > 0 ? (state.totalSum / state.totalDarts * 3) : 0.0;
       _sendPlayerUpdate(playerId, state, avg, active: true);
       return;
     }
 
-    // Update State
     state.score = newScore;
     state.currentSum += difference;
     state.totalSum += difference;
     state.lastThree[throwIndex] = dartString;
 
-    // Berechne Average
     final avg = state.totalDarts > 0 ? (state.totalSum / state.totalDarts * 3) : 0.0;
-
-    print('[FakePiClient] ✅ Korrektur angewendet: Score=$newScore, CurrentSum=${state.currentSum}, TotalSum=${state.totalSum}, Average=${avg.toStringAsFixed(1)}');
-
-    // Sende Update
     _sendPlayerUpdate(playerId, state, avg, active: playerId == _players[_activeIndex]['id']);
 
-    // Check ob Leg gewonnen wurde
     if (newScore == 0) {
       _autoThrowTimer?.cancel();
       _handleLegWon(playerId);
@@ -583,35 +756,23 @@ class FakePiClient implements PiClientBase {
 
   int? _parseDartValue(String dartStr) {
     if (dartStr == '—' || dartStr.isEmpty) return null;
-
-    // "0" → 0
     if (dartStr == '0') return 0;
-
-    // "50" (Bull) oder "25" (Single Bull)
     if (dartStr == '50') return 50;
     if (dartStr == '25') return 25;
 
-    // "T20" → 60, "D16" → 32, "S19" → 19
     if (dartStr.length >= 2) {
       final multiplier = dartStr[0];
       final number = int.tryParse(dartStr.substring(1));
-
       if (number == null) return null;
 
       switch (multiplier) {
-        case 'T':
-          return number * 3;
-        case 'D':
-          return number * 2;
-        case 'S':
-          return number;
-        default:
-        // Versuche direkte Zahl zu parsen
-          return int.tryParse(dartStr);
+        case 'T': return number * 3;
+        case 'D': return number * 2;
+        case 'S': return number;
+        default: return int.tryParse(dartStr);
       }
     }
 
-    // Fallback: direkte Zahl
     return int.tryParse(dartStr);
   }
 
@@ -631,7 +792,6 @@ class FakePiClient implements PiClientBase {
   Future<void> sendNextPlayer() async {
     if (_isDisposed) return;
 
-    // Erlaubt Spielerwechsel nach BUST oder nach 3 Würfen
     if (_bustInProgress) {
       print('[FakePiClient] ⚠️  Taste M ignoriert - BUST-Dialog läuft noch');
       return;
@@ -644,57 +804,51 @@ class FakePiClient implements PiClientBase {
 
     print('[FakePiClient] 🔘 Taste M gedrückt - Spielerwechsel');
 
-    // Stoppe Auto-Throw
     _autoThrowTimer?.cancel();
-
-    // Wechsel zum nächsten Spieler
     _nextPlayer();
 
-    // Starte Auto-Throw für nächsten Spieler
-    _startAutoPlay();
+    // Auto-Play nur fortsetzen wenn Spiel nicht vorbei ist
+    if (!_isDisposed) {
+      _startAutoPlay();
+    }
   }
 
   @override
   Future<void> sendLegConfirmed(String playerId) async {
     if (_isDisposed) return;
+    // Nur für X01 relevant
+    if (_isRoundMode) return;
 
     print('[FakePiClient] 🏁 Leg bestätigt für: $playerId');
-
-    // Starte neues Leg nach Bestätigung
     _startNewLeg();
-
-    // Restart Auto-Play
     _startAutoPlay();
   }
 
   @override
   Future<void> sendSetConfirmed(String playerId) async {
     if (_isDisposed) return;
+    // Nur für X01 relevant
+    if (_isRoundMode) return;
 
     print('[FakePiClient] 🏆 Set bestätigt für: $playerId');
 
     final setsNeeded = (_bestOfSets / 2).ceil();
     if (_setsWon[playerId]! >= setsNeeded) {
-      // Game Over
-      _handleGameOver();
+      _handleX01GameOver();
     } else {
-      // Neues Set
       _startNewSet();
-
-      // Restart Auto-Play
       _startAutoPlay();
     }
   }
 
   @override
   Future<void> dispose() async {
-    _isDisposed = true;  // WICHTIG: Setzt Flag ZUERST
+    _isDisposed = true;
     _autoThrowTimer?.cancel();
     _autoThrowTimer = null;
     _isConnected = false;
     onConnectionStatusChange?.call(false);
 
-    // Clear callbacks to prevent memory leaks
     onPlayerUpdate = null;
     onConnectionStatusChange = null;
     onBust = null;

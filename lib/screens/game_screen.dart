@@ -51,6 +51,7 @@ class GameScreen extends StatefulWidget {
   final String? logoAsset;
   final PiClientBase client;
   final bool showDebugControls;
+  final String gameMode; // 'x01', 'shanghai', 'bestof9'
 
   const GameScreen({
     super.key,
@@ -59,6 +60,7 @@ class GameScreen extends StatefulWidget {
     this.logoAsset,
     required this.client,
     this.showDebugControls = false,
+    this.gameMode = 'x01',
   });
 
   @override
@@ -80,6 +82,34 @@ class _GameScreenState extends State<GameScreen> {
   // FIX: Debounce für Updates
   DateTime _lastUpdate = DateTime.now();
 
+  // ========== RUNDEN-TRACKING (Shanghai / Best of 9) ==========
+  int _currentRound = 1;
+  // Best of 9 = 3 Runden × 3 Darts = 9 Darts
+  int get _maxRounds => widget.gameMode == 'shanghai' ? 20 : widget.gameMode == 'bestof9' ? 3 : 0;
+  bool get _isRoundMode => widget.gameMode == 'shanghai' || widget.gameMode == 'bestof9';
+  int _lastActivePlayer = -1; // Track player changes for round counting
+  int _activationCount = 0; // Zählt wie oft Spieler 0 aktiv wurde (inkl. Init)
+
+  // Shanghai-spezifisch: SDT-Tracking pro Spieler/Runde
+  final Map<String, Set<String>> _shanghaiHits = {}; // playerId -> {'S', 'D', 'T'}
+
+  // Modus-Farben
+  Color get _modeColor1 => widget.gameMode == 'shanghai'
+      ? const Color(0xFF10B981)
+      : widget.gameMode == 'bestof9'
+      ? const Color(0xFF8B5CF6)
+      : Brand.primary;
+  Color get _modeColor2 => widget.gameMode == 'shanghai'
+      ? const Color(0xFF059669)
+      : widget.gameMode == 'bestof9'
+      ? const Color(0xFF7C3AED)
+      : Brand.primaryLight;
+  String get _modeLabel => widget.gameMode == 'shanghai'
+      ? 'Shanghai'
+      : widget.gameMode == 'bestof9'
+      ? 'Best of 9'
+      : 'X01';
+
   // Hilfsfunktion für Listen-Vergleich
   bool _listEquals(List<String> a, List<String> b) {
     if (a.length != b.length) return false;
@@ -93,68 +123,94 @@ class _GameScreenState extends State<GameScreen> {
   void initState() {
     super.initState();
 
+    final startScore = widget.gameMode == 'x01' ? widget.settings.points : 0;
+
     for (final p in widget.players) {
       _stats[p.id] = PlayerStats(
-        score: widget.settings.points,
+        score: startScore,
         sum: 0,
         darts: 0,
         lastThree: const ['—', '—', '—'],
         active: false,
       );
-      // FIX: Keine const Liste verwenden - muss mutable sein!
       _displayThrows[p.id] = ['—', '—', '—'];
       _lastMirroredDarts[p.id] = 0;
       _setsWon[p.id] = 0;
       _legsWon[p.id] = 0;
+      if (widget.gameMode == 'shanghai') {
+        _shanghaiHits[p.id] = {};
+      }
     }
 
     _pi = widget.client;
 
-    // ============ FIX: Korrigierter onPlayerUpdate Callback mit Debounce ============
     _pi.onPlayerUpdate = (playerId, stats) {
       if (!mounted) return;
 
-      // DEBOUNCE: Ignoriere Updates die zu schnell kommen (< 50ms)
-      final now = DateTime.now();
-      if (now.difference(_lastUpdate).inMilliseconds < 50) {
-        return;
-      }
-      _lastUpdate = now;
-
       final prev = _stats[playerId];
       final wasActive = prev?.active ?? false;
+      final activeChanged = stats.active != wasActive;
 
-      // Prüfe ob sich wirklich etwas geändert hat
+      // Debounce nur für Score-Updates, NICHT für Spielerwechsel
+      if (!activeChanged) {
+        final now = DateTime.now();
+        if (now.difference(_lastUpdate).inMilliseconds < 50) return;
+        _lastUpdate = now;
+      }
+
       final hasChanged = prev == null ||
           prev.score != stats.score ||
           prev.active != stats.active ||
           prev.darts != stats.darts ||
           !_listEquals(prev.lastThree, stats.lastThree);
 
-      if (!hasChanged) return;  // Nichts geändert -> kein rebuild
+      if (!hasChanged) return;
 
       _stats[playerId] = stats;
 
-      // Spieler wird GERADE aktiv (Wechsel von inaktiv -> aktiv)
       if (stats.active && !wasActive) {
         _lastMirroredDarts[playerId] = stats.darts;
-        // FIX: Übernehme lastThree vom Server (könnte bereits ['—','—','—'] sein)
         _displayThrows[playerId] = List<String>.from(stats.lastThree);
         final idx = widget.players.indexWhere((p) => p.id == playerId);
-        if (idx != -1) _activePlayer = idx;
-        // FIX: KEIN return hier! setState muss aufgerufen werden!
-      }
-      // Spieler ist bereits aktiv ODER inaktiv - normale Updates
-      else {
+        if (idx != -1) {
+          // Runden-Tracking: Zähle Aktivierungen von Spieler 0
+          if (_isRoundMode && idx == 0) {
+            _activationCount++;
+            // Erste Aktivierung = Init (Runde 1), danach jede Aktivierung = neue Runde
+            final newRound = _activationCount; // 1. Aktivierung = Runde 1, 2. = Runde 2, usw.
+
+            // Best of 9: Spiel nach _maxRounds beenden
+            if (widget.gameMode == 'bestof9' && newRound > _maxRounds) {
+              _triggerRoundBasedGameOver();
+              return;
+            }
+
+            if (newRound != _currentRound && newRound <= _maxRounds) {
+              _currentRound = newRound;
+              // Shanghai: SDT-Hits für neue Runde zurücksetzen
+              if (widget.gameMode == 'shanghai') {
+                for (final p in widget.players) {
+                  _shanghaiHits[p.id] = {};
+                }
+              }
+            }
+          }
+          _lastActivePlayer = idx;
+          _activePlayer = idx;
+        }
+      } else {
         final baseline = _lastMirroredDarts[playerId] ?? 0;
-        // Immer lastThree übernehmen wenn darts >= baseline
         if (stats.darts >= baseline) {
           _displayThrows[playerId] = List<String>.from(stats.lastThree);
           _lastMirroredDarts[playerId] = stats.darts;
         }
+
+        // Shanghai: Prüfe SDT-Hits
+        if (widget.gameMode == 'shanghai' && stats.active) {
+          _updateShanghaiHits(playerId, stats.lastThree);
+        }
       }
 
-      // FIX: setState wird IMMER aufgerufen
       setState(() {});
     };
 
@@ -170,7 +226,6 @@ class _GameScreenState extends State<GameScreen> {
       if (!mounted) return;
       _legsWon[playerId] = legsWon;
       for (final p in widget.players) {
-        // FIX: Keine const Liste!
         _displayThrows[p.id] = ['—', '—', '—'];
       }
       setState(() {});
@@ -194,27 +249,42 @@ class _GameScreenState extends State<GameScreen> {
       _finalizeGame(results);
     };
 
-    // FIX: Verbindung erst NACH dem ersten Frame aufbauen,
-    // um setState während initState zu vermeiden
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       _pi.connect();
       _pi.sendRoster(
         widget.players.map((p) => {'id': p.id, 'name': p.name}).toList(),
-        startingScore: widget.settings.points,
-        checkout: widget.settings.checkout,
-        bestOfSets: widget.settings.bestOfSets,
-        legsPerSet: widget.settings.legsPerSet,
+        startingScore: startScore,
+        checkout: widget.gameMode == 'x01' ? widget.settings.checkout : widget.gameMode == 'shanghai' ? 'Shanghai' : 'Best of 9',
+        bestOfSets: widget.gameMode == 'x01' ? widget.settings.bestOfSets : 1,
+        legsPerSet: widget.gameMode == 'x01' ? widget.settings.legsPerSet : 1,
       );
     });
+  }
+
+  // Shanghai: Tracke ob S, D, T der aktuellen Zahl getroffen wurden
+  void _updateShanghaiHits(String playerId, List<String> lastThree) {
+    final targetNum = _currentRound;
+    final hits = _shanghaiHits[playerId] ?? {};
+
+    for (final t in lastThree) {
+      if (t == '—' || t == 'Miss' || t == '0') continue;
+      final upper = t.toUpperCase().trim();
+      if (upper == 'S$targetNum' || upper == '$targetNum') hits.add('S');
+      if (upper == 'D$targetNum') hits.add('D');
+      if (upper == 'T$targetNum') hits.add('T');
+    }
+    _shanghaiHits[playerId] = hits;
+  }
+
+  bool _hasShanghaiWin(String playerId) {
+    final hits = _shanghaiHits[playerId] ?? {};
+    return hits.contains('S') && hits.contains('D') && hits.contains('T');
   }
 
   @override
   void dispose() {
     _focusNode.dispose();
-
-    // FIX: Callbacks auf null setzen um Memory Leaks zu vermeiden
-    // Verhindert Callbacks nach Widget-Destruction
     _pi.onPlayerUpdate = null;
     _pi.onBust = null;
     _pi.onLegWon = null;
@@ -222,12 +292,7 @@ class _GameScreenState extends State<GameScreen> {
     _pi.onGameOver = null;
     _pi.onConnectionStatusChange = null;
 
-    // FIX: NICHT dispose() aufrufen wenn es der globale WebSocket Client ist!
-    // Der globale Client wird von main.dart verwaltet und sollte nicht
-    // bei jedem Screen-Wechsel geschlossen werden.
-    // Nur FakePiClient sollte disposed werden.
     if (widget.showDebugControls) {
-      // Nur FakePiClient disposen (showDebugControls = true bedeutet FakePiClient)
       _pi.dispose();
     }
 
@@ -398,18 +463,166 @@ class _GameScreenState extends State<GameScreen> {
     });
   }
 
+  /// Beendet das Spiel nach Ablauf aller Runden (Best of 9)
+  void _triggerRoundBasedGameOver() {
+    // Ergebnisse aus aktuellen Stats bauen
+    final results = <Map<String, dynamic>>[];
+    for (final p in widget.players) {
+      final st = _stats[p.id];
+      results.add({
+        'id': p.id,
+        'name': p.name,
+        'score': st?.score ?? 0,
+        'sum': st?.sum ?? 0,
+        'avg': st?.avg ?? 0.0,
+      });
+    }
+
+    // Nach Score sortieren (höchster zuerst) und Rang zuweisen
+    results.sort((a, b) => ((b['score'] as num?) ?? 0).compareTo((a['score'] as num?) ?? 0));
+    for (int i = 0; i < results.length; i++) {
+      results[i]['rank'] = i + 1;
+    }
+
+    _finalizeGame(results);
+  }
+
   Future<void> _finalizeGame(List<Map<String, dynamic>> results) async {
     if (_finalized) return;
     _finalized = true;
+
+    // Shanghai-Sofortsieg? → Zeige kurzen Feier-Dialog
+    final shanghaiWinner = results.where((r) => r['shanghaiWin'] == true).toList();
+    if (shanghaiWinner.isNotEmpty && mounted) {
+      final winnerName = shanghaiWinner.first['name'] as String;
+      _showShanghaiWinDialog(winnerName);
+      await Future.delayed(const Duration(seconds: 4));
+      if (mounted && Navigator.of(context).canPop()) {
+        Navigator.of(context).pop();
+      }
+    }
+
     try {
       final api = ScoreApi();
       final date = todayISO();
+
       for (final result in results) {
-        await api.savePlayer(name: result['name'] as String, average: (result['avg'] as num).toDouble(), date: date);
+        final id = result['id'] as String?;
+        final player = id != null
+            ? widget.players.where((p) => p.id == id).firstOrNull
+            : null;
+        final name = result['name'] as String;
+        final avatarIndex = player?.avatarIndex ?? 0;
+
+        if (widget.gameMode == 'x01') {
+          // X01: Average speichern
+          await api.saveX01Game(
+            name: name,
+            avatarIndex: avatarIndex,
+            average: (result['avg'] as num).toDouble(),
+            date: date,
+          );
+        } else if (widget.gameMode == 'shanghai') {
+          // Shanghai: Gesamtpunktzahl + Shanghai-Hit + Runde
+          // Versuche score, sum, avg als Fallback (Pi sendet avg)
+          final totalScore = (result['score'] as num?)?.toInt()
+              ?? (result['sum'] as num?)?.toInt()
+              ?? (result['avg'] as num?)?.round()
+              ?? 0;
+          final shanghaiHit = result['shanghaiWin'] == true;
+          final shanghaiRound = shanghaiHit ? (result['shanghaiRound'] as int?) ?? _currentRound : null;
+          await api.saveShanghaiGame(
+            name: name,
+            avatarIndex: avatarIndex,
+            totalScore: totalScore,
+            shanghaiHit: shanghaiHit,
+            shanghaiRound: shanghaiRound,
+            date: date,
+          );
+        } else if (widget.gameMode == 'bestof9') {
+          // Best of 9: Gesamtpunktzahl
+          // Versuche score, sum, avg als Fallback (Pi sendet avg)
+          final totalScore = (result['score'] as num?)?.toInt()
+              ?? (result['sum'] as num?)?.toInt()
+              ?? (result['avg'] as num?)?.round()
+              ?? 0;
+          await api.saveBestOf9Game(
+            name: name,
+            avatarIndex: avatarIndex,
+            totalScore: totalScore,
+            date: date,
+          );
+        }
       }
     } catch (_) {}
+
     if (!mounted) return;
-    Navigator.of(context).pushReplacementNamed('/gameover', arguments: {'settings': widget.settings, 'results': results});
+    // avatarIndex zu jedem Result hinzufügen
+    for (final result in results) {
+      final id = result['id'] as String?;
+      if (id != null) {
+        final player = widget.players.where((p) => p.id == id).firstOrNull;
+        if (player != null) {
+          result['avatarIndex'] = player.avatarIndex;
+        }
+      }
+    }
+    Navigator.of(context).pushReplacementNamed('/gameover', arguments: {
+      'settings': widget.settings,
+      'results': results,
+      'gameMode': widget.gameMode,
+    });
+  }
+
+  void _showShanghaiWinDialog(String winnerName) {
+    final theme = Theme.of(context);
+
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (context) => Dialog(
+        backgroundColor: theme.cardColor,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        child: Padding(
+          padding: const EdgeInsets.all(32),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                padding: const EdgeInsets.all(20),
+                decoration: const BoxDecoration(
+                  gradient: LinearGradient(colors: [Color(0xFF10B981), Color(0xFF059669)]),
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(Icons.auto_awesome, size: 60, color: Colors.white),
+              ),
+              const SizedBox(height: 24),
+              Text('SHANGHAI!', style: TextStyle(color: const Color(0xFF10B981), fontSize: 32, fontWeight: FontWeight.w900, letterSpacing: 2)),
+              const SizedBox(height: 8),
+              Text('Sofortsieg!', style: TextStyle(color: theme.colorScheme.onSurface.withOpacity(0.7), fontSize: 18, fontWeight: FontWeight.w600)),
+              const SizedBox(height: 16),
+              Text(winnerName, style: TextStyle(color: theme.colorScheme.onSurface, fontSize: 28, fontWeight: FontWeight.w800)),
+              const SizedBox(height: 20),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF10B981).withOpacity(0.15),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(Icons.gps_fixed_rounded, color: Color(0xFF10B981), size: 24),
+                    const SizedBox(width: 8),
+                    Text('S + D + T', style: TextStyle(color: const Color(0xFF10B981), fontSize: 20, fontWeight: FontWeight.w700)),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   void _manualNextPlayer() {
@@ -475,22 +688,19 @@ class _GameScreenState extends State<GameScreen> {
     return result ?? false;
   }
 
-  /// Öffnet das zentrale AppMenu mit Exit-Warnung
   void _openMenu(double s) {
     AppMenu.show(
       context,
-      currentRoute: '/game',
+      currentRoute: widget.gameMode == 'x01' ? '/game' : '/${widget.gameMode}',
       onNavigateAway: () async {
         final shouldExit = await _showExitWarning(s);
         if (shouldExit && mounted) {
-          // FIX: Callbacks entfernen
           _pi.onPlayerUpdate = null;
           _pi.onBust = null;
           _pi.onLegWon = null;
           _pi.onSetWon = null;
           _pi.onGameOver = null;
 
-          // FIX: Nur FakePiClient disposen, nicht den globalen WebSocket!
           if (widget.showDebugControls) {
             await _pi.dispose();
           }
@@ -524,14 +734,14 @@ class _GameScreenState extends State<GameScreen> {
               Container(
                 padding: EdgeInsets.all(pad),
                 decoration: BoxDecoration(
-                  gradient: const LinearGradient(colors: [Brand.primary, Brand.primaryLight]),
+                  gradient: LinearGradient(colors: [_modeColor1, _modeColor2]),
                   borderRadius: BorderRadius.only(topLeft: Radius.circular(radius), topRight: Radius.circular(radius)),
                 ),
                 child: Row(
                   children: [
                     Icon(Icons.help_rounded, color: Colors.white, size: iconSize),
                     SizedBox(width: pad * 0.6),
-                    Expanded(child: Text('Spielhilfe', style: TextStyle(color: Colors.white, fontSize: titleSize, fontWeight: FontWeight.w800))),
+                    Expanded(child: Text('Spielhilfe – $_modeLabel', style: TextStyle(color: Colors.white, fontSize: titleSize, fontWeight: FontWeight.w800))),
                     GestureDetector(
                       onTap: () => Navigator.pop(context),
                       child: Icon(Icons.close_rounded, color: Colors.white70, size: iconSize),
@@ -544,15 +754,7 @@ class _GameScreenState extends State<GameScreen> {
                   padding: EdgeInsets.all(pad),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      _buildHelpItem(Icons.visibility_rounded, 'Aktiver Spieler', 'Der aktive Spieler wird mit grünem Rahmen und "Am Wurf" Badge angezeigt.', iconSize, bodySize, pad, theme),
-                      SizedBox(height: pad * 0.8),
-                      _buildHelpItem(Icons.track_changes_rounded, 'Würfe', 'Die letzten 3 Würfe werden unten als farbige Badges angezeigt. Klicke auf einen Wurf um ihn zu korrigieren.', iconSize, bodySize, pad, theme),
-                      SizedBox(height: pad * 0.8),
-                      _buildHelpItem(Icons.swap_horiz_rounded, 'Spielerwechsel', widget.showDebugControls ? 'Drücke Taste "M" um zum nächsten Spieler zu wechseln.' : 'Nach 3 Würfen drücke den Taster am Gerät zum Wechseln.', iconSize, bodySize, pad, theme),
-                      SizedBox(height: pad * 0.8),
-                      _buildHelpItem(Icons.emoji_events_rounded, 'Gewinner', 'Das Spiel endet automatisch wenn ein Spieler genau 0 Punkte erreicht.', iconSize, bodySize, pad, theme),
-                    ],
+                    children: _buildHelpItems(iconSize, bodySize, pad, theme),
                   ),
                 ),
               ),
@@ -563,14 +765,47 @@ class _GameScreenState extends State<GameScreen> {
     );
   }
 
+  List<Widget> _buildHelpItems(double iconSize, double bodySize, double pad, ThemeData theme) {
+    if (widget.gameMode == 'shanghai') {
+      return [
+        _buildHelpItem(Icons.repeat_rounded, '20 Runden', 'In Runde 1 zählt nur die 1, in Runde 2 die 2, usw. bis Runde 20.', iconSize, bodySize, pad, theme),
+        SizedBox(height: pad * 0.8),
+        _buildHelpItem(Icons.calculate_rounded, 'Punkte', 'Single ×1, Double ×2, Triple ×3 – multipliziert mit der Rundenzahl.', iconSize, bodySize, pad, theme),
+        SizedBox(height: pad * 0.8),
+        _buildHelpItem(Icons.emoji_events_rounded, 'Shanghai!', 'Wer in einer Runde Single + Double + Triple der Rundenzahl trifft, gewinnt sofort!', iconSize, bodySize, pad, theme),
+        SizedBox(height: pad * 0.8),
+        _buildHelpItem(Icons.leaderboard_rounded, 'Gewinner', 'Nach 20 Runden gewinnt der Spieler mit den meisten Punkten.', iconSize, bodySize, pad, theme),
+      ];
+    } else if (widget.gameMode == 'bestof9') {
+      return [
+        _buildHelpItem(Icons.sports_score_rounded, '3 Runden × 3 Darts', '3 Runden mit je 3 Darts – insgesamt 9 Darts pro Spieler.', iconSize, bodySize, pad, theme),
+        SizedBox(height: pad * 0.8),
+        _buildHelpItem(Icons.ads_click_rounded, 'Alle Felder zählen', 'Jeder Treffer auf dem Board bringt Punkte – wirf auf deine Lieblingsfelder.', iconSize, bodySize, pad, theme),
+        SizedBox(height: pad * 0.8),
+        _buildHelpItem(Icons.trending_up_rounded, 'Punkte sammeln', 'Versuche in jeder Runde so viele Punkte wie möglich zu sammeln.', iconSize, bodySize, pad, theme),
+        SizedBox(height: pad * 0.8),
+        _buildHelpItem(Icons.emoji_events_rounded, 'Gewinner', 'Nach 9 Darts gewinnt der Spieler mit den meisten Punkten.', iconSize, bodySize, pad, theme),
+      ];
+    }
+    return [
+      _buildHelpItem(Icons.visibility_rounded, 'Aktiver Spieler', 'Der aktive Spieler wird mit grünem Rahmen und "Am Wurf" Badge angezeigt.', iconSize, bodySize, pad, theme),
+      SizedBox(height: pad * 0.8),
+      _buildHelpItem(Icons.track_changes_rounded, 'Würfe', 'Die letzten 3 Würfe werden unten als farbige Badges angezeigt. Klicke auf einen Wurf um ihn zu korrigieren.', iconSize, bodySize, pad, theme),
+      SizedBox(height: pad * 0.8),
+      _buildHelpItem(Icons.swap_horiz_rounded, 'Spielerwechsel', widget.showDebugControls ? 'Drücke Taste "M" um zum nächsten Spieler zu wechseln.' : 'Nach 3 Würfen drücke den Taster am Gerät zum Wechseln.', iconSize, bodySize, pad, theme),
+      SizedBox(height: pad * 0.8),
+      _buildHelpItem(Icons.emoji_events_rounded, 'Gewinner', 'Das Spiel endet automatisch wenn ein Spieler genau 0 Punkte erreicht.', iconSize, bodySize, pad, theme),
+    ];
+  }
+
   Widget _buildHelpItem(IconData icon, String title, String text, double iconSize, double bodySize, double pad, ThemeData theme) {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Container(
           padding: EdgeInsets.all(pad * 0.4),
-          decoration: BoxDecoration(color: Brand.primary.withOpacity(0.1), borderRadius: BorderRadius.circular(10)),
-          child: Icon(icon, color: Brand.primary, size: iconSize * 0.85),
+          decoration: BoxDecoration(color: _modeColor1.withOpacity(0.1), borderRadius: BorderRadius.circular(10)),
+          child: Icon(icon, color: _modeColor1, size: iconSize * 0.85),
         ),
         SizedBox(width: pad * 0.6),
         Expanded(
@@ -587,6 +822,51 @@ class _GameScreenState extends State<GameScreen> {
     );
   }
 
+  // ========== SETTINGS BAR pro Modus ==========
+  Widget _buildSettingsBar({
+    required double pad, required double gap, required double radius,
+    required double settingIconSize, required double settingLabelSize,
+    required double settingValueSize, required bool isDark,
+  }) {
+    if (widget.gameMode == 'shanghai') {
+      return Row(
+        children: [
+          Expanded(child: _SettingChipColored(icon: Icons.auto_awesome_rounded, label: 'Modus', value: 'Shanghai', color: _modeColor1, iconSize: settingIconSize, labelSize: settingLabelSize, valueSize: settingValueSize, pad: pad)),
+          SizedBox(width: gap * 0.4),
+          Expanded(child: _SettingChipColored(icon: Icons.repeat_rounded, label: 'Runde', value: '$_currentRound / $_maxRounds', color: const Color(0xFF3B82F6), iconSize: settingIconSize, labelSize: settingLabelSize, valueSize: settingValueSize, pad: pad)),
+          SizedBox(width: gap * 0.4),
+          Expanded(child: _SettingChipColored(icon: Icons.gps_fixed_rounded, label: 'Ziel', value: '$_currentRound', color: const Color(0xFFEF4444), iconSize: settingIconSize, labelSize: settingLabelSize, valueSize: settingValueSize, pad: pad)),
+          SizedBox(width: gap * 0.4),
+          Expanded(child: _SettingChipColored(icon: Icons.calculate_rounded, label: 'Felder', value: 'S$_currentRound · D$_currentRound · T$_currentRound', color: Brand.accent, iconSize: settingIconSize, labelSize: settingLabelSize, valueSize: settingValueSize, pad: pad)),
+        ],
+      );
+    } else if (widget.gameMode == 'bestof9') {
+      return Row(
+        children: [
+          Expanded(child: _SettingChipColored(icon: Icons.filter_9_plus_rounded, label: 'Modus', value: 'Best of 9', color: _modeColor1, iconSize: settingIconSize, labelSize: settingLabelSize, valueSize: settingValueSize, pad: pad)),
+          SizedBox(width: gap * 0.4),
+          Expanded(child: _SettingChipColored(icon: Icons.repeat_rounded, label: 'Runde', value: '$_currentRound / $_maxRounds', color: const Color(0xFF3B82F6), iconSize: settingIconSize, labelSize: settingLabelSize, valueSize: settingValueSize, pad: pad)),
+          SizedBox(width: gap * 0.4),
+          Expanded(child: _SettingChipColored(icon: Icons.ads_click_rounded, label: 'Darts', value: '9 gesamt', color: Brand.secondary, iconSize: settingIconSize, labelSize: settingLabelSize, valueSize: settingValueSize, pad: pad)),
+          SizedBox(width: gap * 0.4),
+          Expanded(child: _SettingChipColored(icon: Icons.trending_up_rounded, label: 'Ziel', value: 'Max Punkte', color: Brand.accent, iconSize: settingIconSize, labelSize: settingLabelSize, valueSize: settingValueSize, pad: pad)),
+        ],
+      );
+    }
+    // X01 default
+    return Row(
+      children: [
+        Expanded(child: _SettingChipColored(icon: Icons.flag_rounded, label: 'Score', value: '${widget.settings.points}', color: Brand.primary, iconSize: settingIconSize, labelSize: settingLabelSize, valueSize: settingValueSize, pad: pad)),
+        SizedBox(width: gap * 0.4),
+        Expanded(child: _SettingChipColored(icon: Icons.check_circle_outline, label: 'Checkout', value: widget.settings.checkout.replaceAll(' Out', ''), color: Brand.secondary, iconSize: settingIconSize, labelSize: settingLabelSize, valueSize: settingValueSize, pad: pad)),
+        SizedBox(width: gap * 0.4),
+        Expanded(child: _SettingChipColored(icon: Icons.emoji_events_outlined, label: 'Sets', value: 'Best-of ${widget.settings.bestOfSets}', color: Brand.accent, iconSize: settingIconSize, labelSize: settingLabelSize, valueSize: settingValueSize, pad: pad)),
+        SizedBox(width: gap * 0.4),
+        Expanded(child: _SettingChipColored(icon: Icons.sports_score_rounded, label: 'Legs', value: '${widget.settings.legsPerSet}', color: Color(0xFFEC4899), iconSize: settingIconSize, labelSize: settingLabelSize, valueSize: settingValueSize, pad: pad)),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -595,14 +875,12 @@ class _GameScreenState extends State<GameScreen> {
     final h = mq.size.height - mq.padding.top - mq.padding.bottom;
     final w = mq.size.width - mq.padding.left - mq.padding.right;
 
-    // Touch-Device Detection
     final isLandscape = w > h;
     final isTouchDevice = kIsWeb &&
         (defaultTargetPlatform == TargetPlatform.iOS ||
             defaultTargetPlatform == TargetPlatform.android);
     final isPhoneLandscape = isTouchDevice && isLandscape && h < 500;
 
-    // Bitte drehen Screen für Handy Querformat
     if (h < 250 || isPhoneLandscape) {
       return Scaffold(
         backgroundColor: theme.scaffoldBackgroundColor,
@@ -611,7 +889,7 @@ class _GameScreenState extends State<GameScreen> {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(Icons.screen_rotation_rounded, size: 48, color: Brand.primary),
+                Icon(Icons.screen_rotation_rounded, size: 48, color: _modeColor1),
                 const SizedBox(height: 16),
                 Text('Bitte drehen', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: theme.colorScheme.onSurface)),
                 const SizedBox(height: 8),
@@ -623,23 +901,17 @@ class _GameScreenState extends State<GameScreen> {
       );
     }
 
-    // ============ RESPONSIVE SCALES ============
     final hs = (h / 700).clamp(0.3, 2.0);
     final ws = (w / 450).clamp(0.3, 1.8);
     final s = (hs * 0.7 + ws * 0.3).clamp(0.3, 2.0);
 
-    // ============ DEVICE CATEGORIES ============
     final isPhone = w < 600;
     final isTablet = w >= 600 && w < 1000;
     final isDesktop = w >= 1000;
 
-    // Phone-spezifische Skalierung (deutlich kleiner)
     final phoneScale = isPhone ? 0.65 : 1.0;
-
-    // Desktop-Skalierung basierend auf Bildschirmhöhe (für kleine Laptops)
     final desktopHeightScale = isDesktop ? (h / 900).clamp(0.7, 1.2) : 1.0;
 
-    // Sizes
     final pad = (18 * s * phoneScale).clamp(4.0, 42.0);
     final gap = (16 * s * phoneScale).clamp(3.0, 40.0);
     final iconSize = (24 * s * phoneScale).clamp(10.0, 50.0);
@@ -648,7 +920,6 @@ class _GameScreenState extends State<GameScreen> {
     final labelSize = (15 * s * phoneScale).clamp(7.0, 30.0);
     final radius = (18 * s * phoneScale).clamp(4.0, 38.0);
 
-    // Player card sizes - mit Desktop-Höhen-Skalierung
     final scoreSize = isPhone
         ? (95 * s).clamp(75.0, 110.0)
         : isTablet
@@ -659,13 +930,11 @@ class _GameScreenState extends State<GameScreen> {
         : isDesktop
         ? (20 * s * desktopHeightScale).clamp(14.0, 28.0)
         : (20 * s).clamp(16.0, 28.0);
-    // GEÄNDERT: Average größer auf Desktop
     final avgSize = isPhone
         ? (22 * s).clamp(18.0, 28.0)
         : isTablet
         ? (24 * s).clamp(20.0, 32.0)
-        : (32 * s * desktopHeightScale).clamp(22.0, 42.0);  // Größer auf Desktop
-    // GEÄNDERT: Würfe kleiner
+        : (32 * s * desktopHeightScale).clamp(22.0, 42.0);
     final throwSize = isPhone
         ? (14 * s).clamp(11.0, 17.0)
         : isDesktop
@@ -677,13 +946,24 @@ class _GameScreenState extends State<GameScreen> {
         ? (12 * s * desktopHeightScale).clamp(9.0, 16.0)
         : (12 * s).clamp(10.0, 16.0);
 
-    // Settings card - Phone kleiner
     final settingIconSize = isPhone ? (10 * s).clamp(8.0, 14.0) : (16 * s).clamp(12.0, 22.0);
     final settingLabelSize = isPhone ? (7 * s).clamp(6.0, 9.0) : (10 * s).clamp(8.0, 14.0);
     final settingValueSize = isPhone ? (8 * s).clamp(7.0, 11.0) : (13 * s).clamp(10.0, 18.0);
 
-    // Wide = nebeneinander nur bei Tablet QUERFORMAT oder Desktop
     final isWide = (isDesktop || (isTablet && isLandscape)) && h >= 400;
+
+    // Header-Texte und Icon pro Modus
+    final headerIcon = widget.gameMode == 'shanghai'
+        ? Icons.auto_awesome_rounded
+        : widget.gameMode == 'bestof9'
+        ? Icons.filter_9_plus_rounded
+        : Icons.sports_esports;
+    final headerTitle = _modeLabel;
+    final headerSubtitle = widget.gameMode == 'shanghai'
+        ? 'Runde $_currentRound – Ziel: $_currentRound'
+        : widget.gameMode == 'bestof9'
+        ? 'Runde $_currentRound von $_maxRounds  ·  9 Darts gesamt'
+        : 'Spiele mit deinen Freunden';
 
     return PopScope(
       canPop: false,
@@ -691,14 +971,12 @@ class _GameScreenState extends State<GameScreen> {
         if (didPop) return;
         final shouldExit = await _showExitWarning(s);
         if (shouldExit && mounted) {
-          // FIX: Callbacks entfernen
           _pi.onPlayerUpdate = null;
           _pi.onBust = null;
           _pi.onLegWon = null;
           _pi.onSetWon = null;
           _pi.onGameOver = null;
 
-          // FIX: Nur FakePiClient disposen, nicht den globalen WebSocket!
           if (widget.showDebugControls) {
             await _pi.dispose();
           }
@@ -728,10 +1006,10 @@ class _GameScreenState extends State<GameScreen> {
                         Container(
                           padding: EdgeInsets.all(iconPad),
                           decoration: BoxDecoration(
-                            gradient: const LinearGradient(colors: [Brand.primary, Brand.primaryLight]),
+                            gradient: LinearGradient(colors: [_modeColor1, _modeColor2]),
                             borderRadius: BorderRadius.circular(iconPad + 4),
                           ),
-                          child: Icon(Icons.sports_esports, color: Colors.white, size: iconSize),
+                          child: Icon(headerIcon, color: Colors.white, size: iconSize),
                         ),
                         SizedBox(width: gap * 0.8),
                         Expanded(
@@ -739,11 +1017,37 @@ class _GameScreenState extends State<GameScreen> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              Text('Aktuelles Spiel', style: TextStyle(fontSize: titleSize, fontWeight: FontWeight.w800, color: theme.colorScheme.onSurface)),
-                              Text('Spiele mit deinen Freunden', style: TextStyle(fontSize: labelSize * 0.85, color: theme.colorScheme.onSurface.withOpacity(0.6))),
+                              Text(headerTitle, style: TextStyle(fontSize: titleSize, fontWeight: FontWeight.w800, color: theme.colorScheme.onSurface)),
+                              if (widget.gameMode == 'shanghai')
+                                RichText(
+                                  text: TextSpan(
+                                    style: TextStyle(fontSize: labelSize * 0.85, color: theme.colorScheme.onSurface.withOpacity(0.6)),
+                                    children: [
+                                      TextSpan(text: 'Runde $_currentRound  ·  Wirf auf die '),
+                                      TextSpan(text: '$_currentRound'),
+                                    ],
+                                  ),
+                                )
+                              else
+                                Text(headerSubtitle, style: TextStyle(fontSize: labelSize * 0.85, color: theme.colorScheme.onSurface.withOpacity(0.6))),
                             ],
                           ),
                         ),
+                        // ===== HILFE BUTTON =====
+                        GestureDetector(
+                          onTap: () => _showHelpDialog(context, s),
+                          child: Container(
+                            padding: EdgeInsets.all(iconPad * 0.8),
+                            decoration: BoxDecoration(
+                              color: isDark ? const Color(0xFF2A3444) : theme.cardColor,
+                              borderRadius: BorderRadius.circular(iconPad + 2),
+                              border: isDark ? Border.all(color: Colors.white.withOpacity(0.1), width: 1) : null,
+                              boxShadow: isDark ? [] : [BoxShadow(color: Colors.black.withOpacity(0.08), blurRadius: 8, offset: const Offset(0, 2))],
+                            ),
+                            child: Icon(Icons.help_outline_rounded, color: theme.colorScheme.onSurface, size: iconSize),
+                          ),
+                        ),
+                        SizedBox(width: gap * 0.4),
                         // ===== MENÜ BUTTON =====
                         GestureDetector(
                           onTap: () => _openMenu(s),
@@ -771,16 +1075,10 @@ class _GameScreenState extends State<GameScreen> {
                       borderRadius: BorderRadius.circular(radius),
                       border: Border.all(color: isDark ? Colors.white.withOpacity(0.08) : Colors.white.withOpacity(0.8), width: 1),
                     ),
-                    child: Row(
-                      children: [
-                        Expanded(child: _SettingChipColored(icon: Icons.flag_rounded, label: 'Score', value: '${widget.settings.points}', color: Brand.primary, iconSize: settingIconSize, labelSize: settingLabelSize, valueSize: settingValueSize, pad: pad)),
-                        SizedBox(width: gap * 0.4),
-                        Expanded(child: _SettingChipColored(icon: Icons.check_circle_outline, label: 'Checkout', value: widget.settings.checkout.replaceAll(' Out', ''), color: Brand.secondary, iconSize: settingIconSize, labelSize: settingLabelSize, valueSize: settingValueSize, pad: pad)),
-                        SizedBox(width: gap * 0.4),
-                        Expanded(child: _SettingChipColored(icon: Icons.emoji_events_outlined, label: 'Sets', value: 'Best-of ${widget.settings.bestOfSets}', color: Brand.accent, iconSize: settingIconSize, labelSize: settingLabelSize, valueSize: settingValueSize, pad: pad)),
-                        SizedBox(width: gap * 0.4),
-                        Expanded(child: _SettingChipColored(icon: Icons.sports_score_rounded, label: 'Legs', value: '${widget.settings.legsPerSet}', color: Color(0xFFEC4899), iconSize: settingIconSize, labelSize: settingLabelSize, valueSize: settingValueSize, pad: pad)),
-                      ],
+                    child: _buildSettingsBar(
+                      pad: pad, gap: gap, radius: radius,
+                      settingIconSize: settingIconSize, settingLabelSize: settingLabelSize,
+                      settingValueSize: settingValueSize, isDark: isDark,
                     ),
                   ),
 
@@ -824,119 +1122,72 @@ class _GameScreenState extends State<GameScreen> {
   }) {
     final n = widget.players.length;
 
-    // 1 Spieler: Einzelne Karte
+    // Baue scoreLabel für Runden-Modi
+    final scoreLabel = widget.gameMode == 'x01' ? null : 'Punkte';
+    final showSetsLegs = widget.gameMode == 'x01';
+    final showAverage = widget.gameMode == 'x01' || widget.gameMode == 'bestof9';
+
     if (n == 1) {
       final p = widget.players[0];
       return _PlayerCard(
-        playerId: p.id,
-        name: p.name,
-        avatarIndex: p.avatarIndex,
-        settings: widget.settings,
-        highlight: true,
-        stats: _stats[p.id],
-        throwsToShow: _displayThrows[p.id] ?? ['—', '—', '—'],
-        client: _pi,
-        setsWon: _setsWon[p.id] ?? 0,
-        legsWon: _legsWon[p.id] ?? 0,
-        isDesktop: isDesktop,
-        s: s,
-        pad: pad,
-        radius: radius,
-        scoreSize: scoreSize,
-        nameSize: nameSize,
-        avgSize: avgSize,
-        throwSize: throwSize,
-        badgeSize: badgeSize,
+        playerId: p.id, name: p.name, avatarIndex: p.avatarIndex, settings: widget.settings,
+        highlight: true, stats: _stats[p.id], throwsToShow: _displayThrows[p.id] ?? ['—', '—', '—'],
+        client: _pi, setsWon: _setsWon[p.id] ?? 0, legsWon: _legsWon[p.id] ?? 0,
+        isDesktop: isDesktop, s: s, pad: pad, radius: radius,
+        scoreSize: scoreSize, nameSize: nameSize, avgSize: avgSize, throwSize: throwSize, badgeSize: badgeSize,
         onDoubleTap: _manualNextPlayer,
+        gameMode: widget.gameMode, modeColor: _modeColor1, scoreLabel: scoreLabel, showSetsLegs: showSetsLegs, showAverage: showAverage,
       );
     }
 
-    // 2 Spieler: Wide = nebeneinander, sonst Pager
     if (n == 2) {
       if (isWide) {
         return Row(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Expanded(child: _PlayerCard(playerId: widget.players[0].id, name: widget.players[0].name, avatarIndex: widget.players[0].avatarIndex, settings: widget.settings, highlight: _activePlayer == 0, stats: _stats[widget.players[0].id], throwsToShow: _displayThrows[widget.players[0].id] ?? ['—', '—', '—'], client: _pi, setsWon: _setsWon[widget.players[0].id] ?? 0, legsWon: _legsWon[widget.players[0].id] ?? 0, isDesktop: isDesktop, s: s, pad: pad, radius: radius, scoreSize: scoreSize, nameSize: nameSize, avgSize: avgSize, throwSize: throwSize, badgeSize: badgeSize, onDoubleTap: _manualNextPlayer)),
+            Expanded(child: _PlayerCard(playerId: widget.players[0].id, name: widget.players[0].name, avatarIndex: widget.players[0].avatarIndex, settings: widget.settings, highlight: _activePlayer == 0, stats: _stats[widget.players[0].id], throwsToShow: _displayThrows[widget.players[0].id] ?? ['—', '—', '—'], client: _pi, setsWon: _setsWon[widget.players[0].id] ?? 0, legsWon: _legsWon[widget.players[0].id] ?? 0, isDesktop: isDesktop, s: s, pad: pad, radius: radius, scoreSize: scoreSize, nameSize: nameSize, avgSize: avgSize, throwSize: throwSize, badgeSize: badgeSize, onDoubleTap: _manualNextPlayer, gameMode: widget.gameMode, modeColor: _modeColor1, scoreLabel: scoreLabel, showSetsLegs: showSetsLegs, showAverage: showAverage)),
             SizedBox(width: gap),
-            Expanded(child: _PlayerCard(playerId: widget.players[1].id, name: widget.players[1].name, avatarIndex: widget.players[1].avatarIndex, settings: widget.settings, highlight: _activePlayer == 1, stats: _stats[widget.players[1].id], throwsToShow: _displayThrows[widget.players[1].id] ?? ['—', '—', '—'], client: _pi, setsWon: _setsWon[widget.players[1].id] ?? 0, legsWon: _legsWon[widget.players[1].id] ?? 0, isDesktop: isDesktop, s: s, pad: pad, radius: radius, scoreSize: scoreSize, nameSize: nameSize, avgSize: avgSize, throwSize: throwSize, badgeSize: badgeSize, onDoubleTap: _manualNextPlayer)),
+            Expanded(child: _PlayerCard(playerId: widget.players[1].id, name: widget.players[1].name, avatarIndex: widget.players[1].avatarIndex, settings: widget.settings, highlight: _activePlayer == 1, stats: _stats[widget.players[1].id], throwsToShow: _displayThrows[widget.players[1].id] ?? ['—', '—', '—'], client: _pi, setsWon: _setsWon[widget.players[1].id] ?? 0, legsWon: _legsWon[widget.players[1].id] ?? 0, isDesktop: isDesktop, s: s, pad: pad, radius: radius, scoreSize: scoreSize, nameSize: nameSize, avgSize: avgSize, throwSize: throwSize, badgeSize: badgeSize, onDoubleTap: _manualNextPlayer, gameMode: widget.gameMode, modeColor: _modeColor1, scoreLabel: scoreLabel, showSetsLegs: showSetsLegs, showAverage: showAverage)),
           ],
         );
       } else {
         return _MobilePlayerPager(
-          players: widget.players,
-          activePlayer: _activePlayer,
-          stats: _stats,
-          displayThrows: _displayThrows,
-          setsWon: _setsWon,
-          legsWon: _legsWon,
-          settings: widget.settings,
-          client: _pi,
-          isDesktop: isDesktop,
-          s: s,
-          pad: pad,
-          gap: gap,
-          radius: radius,
-          scoreSize: scoreSize,
-          nameSize: nameSize,
-          avgSize: avgSize,
-          throwSize: throwSize,
-          badgeSize: badgeSize,
+          players: widget.players, activePlayer: _activePlayer, stats: _stats,
+          displayThrows: _displayThrows, setsWon: _setsWon, legsWon: _legsWon,
+          settings: widget.settings, client: _pi, isDesktop: isDesktop,
+          s: s, pad: pad, gap: gap, radius: radius,
+          scoreSize: scoreSize, nameSize: nameSize, avgSize: avgSize, throwSize: throwSize, badgeSize: badgeSize,
           onDoubleTap: _manualNextPlayer,
+          gameMode: widget.gameMode, modeColor: _modeColor1, scoreLabel: scoreLabel, showSetsLegs: showSetsLegs, showAverage: showAverage,
         );
       }
     }
 
-    // 3+ Spieler: Wide = Pager mit 2 Karten pro Seite, sonst normaler Pager
     if (isWide) {
       return _WidePlayerPager(
-        players: widget.players,
-        activePlayer: _activePlayer,
-        stats: _stats,
-        displayThrows: _displayThrows,
-        setsWon: _setsWon,
-        legsWon: _legsWon,
-        settings: widget.settings,
-        client: _pi,
-        isDesktop: isDesktop,
-        s: s,
-        pad: pad,
-        gap: gap,
-        radius: radius,
-        scoreSize: scoreSize,
-        nameSize: nameSize,
-        avgSize: avgSize,
-        throwSize: throwSize,
-        badgeSize: badgeSize,
+        players: widget.players, activePlayer: _activePlayer, stats: _stats,
+        displayThrows: _displayThrows, setsWon: _setsWon, legsWon: _legsWon,
+        settings: widget.settings, client: _pi, isDesktop: isDesktop,
+        s: s, pad: pad, gap: gap, radius: radius,
+        scoreSize: scoreSize, nameSize: nameSize, avgSize: avgSize, throwSize: throwSize, badgeSize: badgeSize,
         onDoubleTap: _manualNextPlayer,
+        gameMode: widget.gameMode, modeColor: _modeColor1, scoreLabel: scoreLabel, showSetsLegs: showSetsLegs, showAverage: showAverage,
       );
     } else {
       return _MobilePlayerPager(
-        players: widget.players,
-        activePlayer: _activePlayer,
-        stats: _stats,
-        displayThrows: _displayThrows,
-        setsWon: _setsWon,
-        legsWon: _legsWon,
-        settings: widget.settings,
-        client: _pi,
-        isDesktop: isDesktop,
-        s: s,
-        pad: pad,
-        gap: gap,
-        radius: radius,
-        scoreSize: scoreSize,
-        nameSize: nameSize,
-        avgSize: avgSize,
-        throwSize: throwSize,
-        badgeSize: badgeSize,
+        players: widget.players, activePlayer: _activePlayer, stats: _stats,
+        displayThrows: _displayThrows, setsWon: _setsWon, legsWon: _legsWon,
+        settings: widget.settings, client: _pi, isDesktop: isDesktop,
+        s: s, pad: pad, gap: gap, radius: radius,
+        scoreSize: scoreSize, nameSize: nameSize, avgSize: avgSize, throwSize: throwSize, badgeSize: badgeSize,
         onDoubleTap: _manualNextPlayer,
+        gameMode: widget.gameMode, modeColor: _modeColor1, scoreLabel: scoreLabel, showSetsLegs: showSetsLegs, showAverage: showAverage,
       );
     }
   }
 }
 
-// ============ SETTING CHIP COLORED - NEU: Farbiger Hintergrund =============
+// ============ SETTING CHIP COLORED =============
 class _SettingChipColored extends StatelessWidget {
   final IconData icon;
   final String label;
@@ -954,7 +1205,6 @@ class _SettingChipColored extends StatelessWidget {
     return Container(
       padding: EdgeInsets.symmetric(horizontal: pad * 0.4, vertical: pad * 0.3),
       decoration: BoxDecoration(
-        // GEÄNDERT: Hintergrundfarbe ist jetzt die Icon-Farbe mit Opacity
         color: color.withOpacity(0.15),
         borderRadius: BorderRadius.circular(10),
         border: Border.all(color: color.withOpacity(0.3), width: 1.5),
@@ -994,37 +1244,23 @@ class _WidePlayerPager extends StatefulWidget {
   final GameSettings settings;
   final PiClientBase client;
   final bool isDesktop;
-  final double s;
-  final double pad;
-  final double gap;
-  final double radius;
-  final double scoreSize;
-  final double nameSize;
-  final double avgSize;
-  final double throwSize;
-  final double badgeSize;
+  final double s, pad, gap, radius, scoreSize, nameSize, avgSize, throwSize, badgeSize;
   final VoidCallback? onDoubleTap;
+  final String gameMode;
+  final Color modeColor;
+  final String? scoreLabel;
+  final bool showSetsLegs;
+  final bool showAverage;
 
   const _WidePlayerPager({
-    required this.players,
-    required this.activePlayer,
-    required this.stats,
-    required this.displayThrows,
-    required this.setsWon,
-    required this.legsWon,
-    required this.settings,
-    required this.client,
-    required this.isDesktop,
-    required this.s,
-    required this.pad,
-    required this.gap,
-    required this.radius,
-    required this.scoreSize,
-    required this.nameSize,
-    required this.avgSize,
-    required this.throwSize,
-    required this.badgeSize,
-    this.onDoubleTap,
+    required this.players, required this.activePlayer, required this.stats,
+    required this.displayThrows, required this.setsWon, required this.legsWon,
+    required this.settings, required this.client, required this.isDesktop,
+    required this.s, required this.pad, required this.gap, required this.radius,
+    required this.scoreSize, required this.nameSize, required this.avgSize,
+    required this.throwSize, required this.badgeSize, this.onDoubleTap,
+    required this.gameMode, required this.modeColor, this.scoreLabel, required this.showSetsLegs,
+    this.showAverage = true,
   });
 
   @override
@@ -1051,11 +1287,7 @@ class _WidePlayerPagerState extends State<_WidePlayerPager> {
     if (widget.activePlayer != oldWidget.activePlayer) {
       final targetPage = _activePlayerPage;
       if (targetPage != _currentPage) {
-        _pageController.animateToPage(
-          targetPage,
-          duration: const Duration(milliseconds: 300),
-          curve: Curves.easeInOut,
-        );
+        _pageController.animateToPage(targetPage, duration: const Duration(milliseconds: 300), curve: Curves.easeInOut);
       }
     }
   }
@@ -1092,52 +1324,28 @@ class _WidePlayerPagerState extends State<_WidePlayerPager> {
                   children: [
                     Expanded(
                       child: _PlayerCard(
-                        playerId: p1.id,
-                        name: p1.name,
-                        avatarIndex: p1.avatarIndex,
-                        settings: widget.settings,
-                        highlight: firstPlayerIndex == widget.activePlayer,
-                        stats: widget.stats[p1.id],
-                        throwsToShow: widget.displayThrows[p1.id] ?? ['—', '—', '—'],
-                        client: widget.client,
-                        setsWon: widget.setsWon[p1.id] ?? 0,
-                        legsWon: widget.legsWon[p1.id] ?? 0,
-                        isDesktop: widget.isDesktop,
-                        s: widget.s,
-                        pad: widget.pad,
-                        radius: widget.radius,
-                        scoreSize: widget.scoreSize,
-                        nameSize: widget.nameSize,
-                        avgSize: widget.avgSize,
-                        throwSize: widget.throwSize,
-                        badgeSize: widget.badgeSize,
-                        onDoubleTap: widget.onDoubleTap,
+                        playerId: p1.id, name: p1.name, avatarIndex: p1.avatarIndex, settings: widget.settings,
+                        highlight: firstPlayerIndex == widget.activePlayer, stats: widget.stats[p1.id],
+                        throwsToShow: widget.displayThrows[p1.id] ?? ['—', '—', '—'], client: widget.client,
+                        setsWon: widget.setsWon[p1.id] ?? 0, legsWon: widget.legsWon[p1.id] ?? 0,
+                        isDesktop: widget.isDesktop, s: widget.s, pad: widget.pad, radius: widget.radius,
+                        scoreSize: widget.scoreSize, nameSize: widget.nameSize, avgSize: widget.avgSize,
+                        throwSize: widget.throwSize, badgeSize: widget.badgeSize, onDoubleTap: widget.onDoubleTap,
+                        gameMode: widget.gameMode, modeColor: widget.modeColor, scoreLabel: widget.scoreLabel, showSetsLegs: widget.showSetsLegs, showAverage: widget.showAverage,
                       ),
                     ),
                     if (p2 != null) ...[
                       SizedBox(width: widget.gap),
                       Expanded(
                         child: _PlayerCard(
-                          playerId: p2.id,
-                          name: p2.name,
-                          avatarIndex: p2.avatarIndex,
-                          settings: widget.settings,
-                          highlight: secondPlayerIndex == widget.activePlayer,
-                          stats: widget.stats[p2.id],
-                          throwsToShow: widget.displayThrows[p2.id] ?? ['—', '—', '—'],
-                          client: widget.client,
-                          setsWon: widget.setsWon[p2.id] ?? 0,
-                          legsWon: widget.legsWon[p2.id] ?? 0,
-                          isDesktop: widget.isDesktop,
-                          s: widget.s,
-                          pad: widget.pad,
-                          radius: widget.radius,
-                          scoreSize: widget.scoreSize,
-                          nameSize: widget.nameSize,
-                          avgSize: widget.avgSize,
-                          throwSize: widget.throwSize,
-                          badgeSize: widget.badgeSize,
-                          onDoubleTap: widget.onDoubleTap,
+                          playerId: p2.id, name: p2.name, avatarIndex: p2.avatarIndex, settings: widget.settings,
+                          highlight: secondPlayerIndex == widget.activePlayer, stats: widget.stats[p2.id],
+                          throwsToShow: widget.displayThrows[p2.id] ?? ['—', '—', '—'], client: widget.client,
+                          setsWon: widget.setsWon[p2.id] ?? 0, legsWon: widget.legsWon[p2.id] ?? 0,
+                          isDesktop: widget.isDesktop, s: widget.s, pad: widget.pad, radius: widget.radius,
+                          scoreSize: widget.scoreSize, nameSize: widget.nameSize, avgSize: widget.avgSize,
+                          throwSize: widget.throwSize, badgeSize: widget.badgeSize, onDoubleTap: widget.onDoubleTap,
+                          gameMode: widget.gameMode, modeColor: widget.modeColor, scoreLabel: widget.scoreLabel, showSetsLegs: widget.showSetsLegs, showAverage: widget.showAverage,
                         ),
                       ),
                     ] else ...[
@@ -1186,37 +1394,23 @@ class _MobilePlayerPager extends StatefulWidget {
   final GameSettings settings;
   final PiClientBase client;
   final bool isDesktop;
-  final double s;
-  final double pad;
-  final double gap;
-  final double radius;
-  final double scoreSize;
-  final double nameSize;
-  final double avgSize;
-  final double throwSize;
-  final double badgeSize;
+  final double s, pad, gap, radius, scoreSize, nameSize, avgSize, throwSize, badgeSize;
   final VoidCallback? onDoubleTap;
+  final String gameMode;
+  final Color modeColor;
+  final String? scoreLabel;
+  final bool showSetsLegs;
+  final bool showAverage;
 
   const _MobilePlayerPager({
-    required this.players,
-    required this.activePlayer,
-    required this.stats,
-    required this.displayThrows,
-    required this.setsWon,
-    required this.legsWon,
-    required this.settings,
-    required this.client,
-    required this.isDesktop,
-    required this.s,
-    required this.pad,
-    required this.gap,
-    required this.radius,
-    required this.scoreSize,
-    required this.nameSize,
-    required this.avgSize,
-    required this.throwSize,
-    required this.badgeSize,
-    this.onDoubleTap,
+    required this.players, required this.activePlayer, required this.stats,
+    required this.displayThrows, required this.setsWon, required this.legsWon,
+    required this.settings, required this.client, required this.isDesktop,
+    required this.s, required this.pad, required this.gap, required this.radius,
+    required this.scoreSize, required this.nameSize, required this.avgSize,
+    required this.throwSize, required this.badgeSize, this.onDoubleTap,
+    required this.gameMode, required this.modeColor, this.scoreLabel, required this.showSetsLegs,
+    this.showAverage = true,
   });
 
   @override
@@ -1238,11 +1432,7 @@ class _MobilePlayerPagerState extends State<_MobilePlayerPager> {
   void didUpdateWidget(_MobilePlayerPager oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.activePlayer != oldWidget.activePlayer) {
-      _pageController.animateToPage(
-        widget.activePlayer,
-        duration: const Duration(milliseconds: 300),
-        curve: Curves.easeInOut,
-      );
+      _pageController.animateToPage(widget.activePlayer, duration: const Duration(milliseconds: 300), curve: Curves.easeInOut);
     }
   }
 
@@ -1268,26 +1458,14 @@ class _MobilePlayerPagerState extends State<_MobilePlayerPager> {
               return Padding(
                 padding: EdgeInsets.symmetric(horizontal: widget.gap * 0.2),
                 child: _PlayerCard(
-                  playerId: p.id,
-                  name: p.name,
-                  avatarIndex: p.avatarIndex,
-                  settings: widget.settings,
-                  highlight: index == widget.activePlayer,
-                  stats: widget.stats[p.id],
-                  throwsToShow: widget.displayThrows[p.id] ?? ['—', '—', '—'],
-                  client: widget.client,
-                  setsWon: widget.setsWon[p.id] ?? 0,
-                  legsWon: widget.legsWon[p.id] ?? 0,
-                  isDesktop: widget.isDesktop,
-                  s: widget.s,
-                  pad: widget.pad,
-                  radius: widget.radius,
-                  scoreSize: widget.scoreSize,
-                  nameSize: widget.nameSize,
-                  avgSize: widget.avgSize,
-                  throwSize: widget.throwSize,
-                  badgeSize: widget.badgeSize,
-                  onDoubleTap: widget.onDoubleTap,
+                  playerId: p.id, name: p.name, avatarIndex: p.avatarIndex, settings: widget.settings,
+                  highlight: index == widget.activePlayer, stats: widget.stats[p.id],
+                  throwsToShow: widget.displayThrows[p.id] ?? ['—', '—', '—'], client: widget.client,
+                  setsWon: widget.setsWon[p.id] ?? 0, legsWon: widget.legsWon[p.id] ?? 0,
+                  isDesktop: widget.isDesktop, s: widget.s, pad: widget.pad, radius: widget.radius,
+                  scoreSize: widget.scoreSize, nameSize: widget.nameSize, avgSize: widget.avgSize,
+                  throwSize: widget.throwSize, badgeSize: widget.badgeSize, onDoubleTap: widget.onDoubleTap,
+                  gameMode: widget.gameMode, modeColor: widget.modeColor, scoreLabel: widget.scoreLabel, showSetsLegs: widget.showSetsLegs, showAverage: widget.showAverage,
                 ),
               );
             },
@@ -1331,45 +1509,30 @@ class _PlayerCard extends StatelessWidget {
   final int setsWon;
   final int legsWon;
   final bool isDesktop;
-  final double s;
-  final double pad;
-  final double radius;
-  final double scoreSize;
-  final double nameSize;
-  final double avgSize;
-  final double throwSize;
-  final double badgeSize;
+  final double s, pad, radius, scoreSize, nameSize, avgSize, throwSize, badgeSize;
   final VoidCallback? onDoubleTap;
+  final String gameMode;
+  final Color modeColor;
+  final String? scoreLabel;
+  final bool showSetsLegs;
+  final bool showAverage;
 
   const _PlayerCard({
-    required this.playerId,
-    required this.name,
-    this.avatarIndex,
-    required this.settings,
-    this.highlight = false,
-    this.stats,
-    required this.throwsToShow,
-    required this.client,
-    this.setsWon = 0,
-    this.legsWon = 0,
-    required this.isDesktop,
-    required this.s,
-    required this.pad,
-    required this.radius,
-    required this.scoreSize,
-    required this.nameSize,
-    required this.avgSize,
-    required this.throwSize,
-    required this.badgeSize,
-    this.onDoubleTap,
+    required this.playerId, required this.name, this.avatarIndex,
+    required this.settings, this.highlight = false, this.stats,
+    required this.throwsToShow, required this.client,
+    this.setsWon = 0, this.legsWon = 0, required this.isDesktop,
+    required this.s, required this.pad, required this.radius,
+    required this.scoreSize, required this.nameSize, required this.avgSize,
+    required this.throwSize, required this.badgeSize, this.onDoubleTap,
+    this.gameMode = 'x01', this.modeColor = Brand.primary, this.scoreLabel, this.showSetsLegs = true,
+    this.showAverage = true,
   });
 
   int _calculateThrowValue(String throwStr) {
     if (throwStr == '—' || throwStr == 'Miss' || throwStr == '0') return 0;
-
     String cleaned = throwStr.toUpperCase().trim();
     int multiplier = 1;
-
     if (cleaned.startsWith('T')) {
       multiplier = 3;
       cleaned = cleaned.substring(1);
@@ -1379,7 +1542,6 @@ class _PlayerCard extends StatelessWidget {
     } else if (cleaned.startsWith('S')) {
       cleaned = cleaned.substring(1);
     }
-
     final number = int.tryParse(cleaned) ?? 0;
     return number * multiplier;
   }
@@ -1390,9 +1552,14 @@ class _PlayerCard extends StatelessWidget {
     final isDark = theme.brightness == Brightness.dark;
 
     final st = stats;
-    final scoreText = '${st?.score ?? settings.points}';
+    final scoreText = '${st?.score ?? (gameMode == 'x01' ? settings.points : 0)}';
     final avgValue = st?.avg ?? 0.0;
     final avgText = 'Ø ${avgValue.toStringAsFixed(1)}';
+
+    // Modus-spezifische Farbe für Score
+    final scoreColor = gameMode == 'x01' ? Brand.primary
+        : gameMode == 'shanghai' ? const Color(0xFF10B981)
+        : const Color(0xFF8B5CF6);
 
     final avatarIdx = (avatarIndex ?? 0).clamp(0, AvatarData.avatars.length - 1);
     final avatar = AvatarData.avatars[avatarIdx];
@@ -1402,7 +1569,6 @@ class _PlayerCard extends StatelessWidget {
       child: Container(
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(radius + 4),
-          // Dark Mode: Solider Hintergrund statt Glas-Effekt
           color: isDark
               ? (highlight ? const Color(0xFF1E3A2F) : const Color(0xFF1E2433))
               : null,
@@ -1416,70 +1582,45 @@ class _PlayerCard extends StatelessWidget {
           border: Border.all(
             color: highlight
                 ? Brand.secondary.withOpacity(isDark ? 0.6 : 0.5)
-                : isDark
-                ? Colors.white.withOpacity(0.1)
-                : Colors.white.withOpacity(0.8),
+                : isDark ? Colors.white.withOpacity(0.1) : Colors.white.withOpacity(0.8),
             width: highlight ? 2.5 : 1.5,
           ),
-          // Dark Mode: Keine Glow-Shadows
           boxShadow: isDark ? [] : [
             BoxShadow(
-              color: highlight
-                  ? Brand.secondary.withOpacity(0.25)
-                  : Colors.black.withOpacity(0.08),
+              color: highlight ? Brand.secondary.withOpacity(0.25) : Colors.black.withOpacity(0.08),
               blurRadius: highlight ? 30 : 20,
               offset: Offset(0, highlight ? 10 : 8),
               spreadRadius: highlight ? 2 : 0,
             ),
-            BoxShadow(
-              color: Colors.white.withOpacity(0.8),
-              blurRadius: 1,
-              offset: const Offset(0, -1),
-            ),
+            BoxShadow(color: Colors.white.withOpacity(0.8), blurRadius: 1, offset: const Offset(0, -1)),
           ],
         ),
         child: ClipRRect(
           borderRadius: BorderRadius.circular(radius + 2),
           child: Stack(
             children: [
-              // Dekorative Elemente nur im Light Mode
               if (!isDark) ...[
                 Positioned(
-                  top: -30,
-                  right: -30,
+                  top: -30, right: -30,
                   child: Container(
-                    width: 120,
-                    height: 120,
+                    width: 120, height: 120,
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
-                      gradient: RadialGradient(
-                        colors: [
-                          avatar.color.withOpacity(0.2),
-                          avatar.color.withOpacity(0.0),
-                        ],
-                      ),
+                      gradient: RadialGradient(colors: [avatar.color.withOpacity(0.2), avatar.color.withOpacity(0.0)]),
                     ),
                   ),
                 ),
                 Positioned(
-                  bottom: -40,
-                  left: -40,
+                  bottom: -40, left: -40,
                   child: Container(
-                    width: 150,
-                    height: 150,
+                    width: 150, height: 150,
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
-                      gradient: RadialGradient(
-                        colors: [
-                          Brand.accent.withOpacity(0.1),
-                          Brand.accent.withOpacity(0.0),
-                        ],
-                      ),
+                      gradient: RadialGradient(colors: [Brand.accent.withOpacity(0.1), Brand.accent.withOpacity(0.0)]),
                     ),
                   ),
                 ),
               ],
-
               Padding(
                 padding: EdgeInsets.all(pad),
                 child: Column(
@@ -1488,43 +1629,21 @@ class _PlayerCard extends StatelessWidget {
                     Row(
                       children: [
                         Container(
-                          width: nameSize * 1.8,
-                          height: nameSize * 1.8,
+                          width: nameSize * 1.8, height: nameSize * 1.8,
                           decoration: BoxDecoration(
                             color: avatar.color.withOpacity(isDark ? 0.2 : 0.15),
                             borderRadius: BorderRadius.circular(nameSize * 0.5),
                             border: Border.all(color: avatar.color, width: 2.5),
-                            boxShadow: isDark ? [] : [
-                              BoxShadow(
-                                color: avatar.color.withOpacity(0.3),
-                                blurRadius: 12,
-                                offset: const Offset(0, 4),
-                              ),
-                            ],
+                            boxShadow: isDark ? [] : [BoxShadow(color: avatar.color.withOpacity(0.3), blurRadius: 12, offset: const Offset(0, 4))],
                           ),
-                          child: Center(
-                            child: Icon(
-                              avatar.icon,
-                              color: avatar.color,
-                              size: nameSize * 1.0,
-                            ),
-                          ),
+                          child: Center(child: Icon(avatar.icon, color: avatar.color, size: nameSize * 1.0)),
                         ),
                         SizedBox(width: pad * 0.6),
                         Expanded(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text(
-                                name,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  color: theme.colorScheme.onSurface,
-                                  fontWeight: FontWeight.w700,
-                                  fontSize: nameSize,
-                                ),
-                              ),
+                              Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: theme.colorScheme.onSurface, fontWeight: FontWeight.w700, fontSize: nameSize)),
                               if (highlight)
                                 Container(
                                   margin: EdgeInsets.only(top: pad * 0.2),
@@ -1532,22 +1651,9 @@ class _PlayerCard extends StatelessWidget {
                                   decoration: BoxDecoration(
                                     gradient: LinearGradient(colors: [Brand.secondary, Brand.secondary.withOpacity(0.8)]),
                                     borderRadius: BorderRadius.circular(6),
-                                    boxShadow: isDark ? [] : [
-                                      BoxShadow(
-                                        color: Brand.secondary.withOpacity(0.4),
-                                        blurRadius: 8,
-                                        offset: const Offset(0, 2),
-                                      ),
-                                    ],
+                                    boxShadow: isDark ? [] : [BoxShadow(color: Brand.secondary.withOpacity(0.4), blurRadius: 8, offset: const Offset(0, 2))],
                                   ),
-                                  child: Text(
-                                    'Am Wurf',
-                                    style: TextStyle(
-                                      color: Colors.white,
-                                      fontSize: badgeSize * 0.9,
-                                      fontWeight: FontWeight.w700,
-                                    ),
-                                  ),
+                                  child: Text('Am Wurf', style: TextStyle(color: Colors.white, fontSize: badgeSize * 0.9, fontWeight: FontWeight.w700)),
                                 ),
                             ],
                           ),
@@ -1560,46 +1666,36 @@ class _PlayerCard extends StatelessWidget {
                         child: Column(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            // GEÄNDERT: Score ohne Container/Card, direkt in Blau
+                            // Score-Label für Runden-Modi
+                            if (scoreLabel != null) ...[
+                              Text(scoreLabel!, style: TextStyle(color: theme.colorScheme.onSurface.withOpacity(0.5), fontSize: avgSize * 0.6, fontWeight: FontWeight.w600)),
+                              SizedBox(height: pad * 0.15),
+                            ],
                             Text(
                               scoreText,
                               style: TextStyle(
-                                color: Brand.primary,  // BLAU
+                                color: scoreColor,
                                 fontWeight: FontWeight.w900,
                                 fontSize: scoreSize,
                                 height: 1.0,
                                 letterSpacing: -2,
                               ),
                             ),
-                            SizedBox(height: pad * 0.3),
-                            // GEÄNDERT: Average in Grün und größer auf Desktop
-                            Text(
-                              avgText,
-                              style: TextStyle(
-                                color: Brand.secondary,  // GRÜN
-                                fontSize: isDesktop ? avgSize * 1.0 : avgSize * 0.8,  // Größer auf Desktop
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
+                            // Average nur bei X01 und Best of 9 anzeigen
+                            if (showAverage) ...[
+                              SizedBox(height: pad * 0.3),
+                              Text(avgText, style: TextStyle(color: Brand.secondary, fontSize: isDesktop ? avgSize * 1.0 : avgSize * 0.8, fontWeight: FontWeight.w700)),
+                            ],
                           ],
                         ),
                       ),
                     ),
 
-                    // GEÄNDERT: Letzte Würfe zentriert und schmäler
                     Column(
                       crossAxisAlignment: CrossAxisAlignment.center,
                       children: [
-                        Text(
-                          'Letzte Würfe',
-                          style: TextStyle(
-                            color: theme.colorScheme.onSurface.withOpacity(0.6),
-                            fontSize: throwSize * 0.85,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
+                        Text('Letzte Würfe', style: TextStyle(color: theme.colorScheme.onSurface.withOpacity(0.6), fontSize: throwSize * 0.85, fontWeight: FontWeight.w600)),
                         SizedBox(height: pad * 0.3),
-                        // GEÄNDERT: Row zentriert mit fester max-Breite pro Badge
                         Row(
                           mainAxisAlignment: MainAxisAlignment.center,
                           mainAxisSize: MainAxisSize.min,
@@ -1608,13 +1704,11 @@ class _PlayerCard extends StatelessWidget {
                             return Padding(
                               padding: EdgeInsets.only(right: i < 2 ? pad * 0.4 : 0),
                               child: SizedBox(
-                                width: (throwSize * 5.5).clamp(60.0, 110.0),  // Etwas breiter
+                                width: (throwSize * 5.5).clamp(60.0, 110.0),
                                 child: _SimpleThrowBadge(
-                                  text: throwsToShow[i],
-                                  value: throwValue,
+                                  text: throwsToShow[i], value: throwValue,
                                   onTap: () => _showCorrectionDialog(context, playerId, name, i, throwsToShow[i], client, s),
-                                  fontSize: throwSize,
-                                  pad: pad,
+                                  fontSize: throwSize, pad: pad,
                                 ),
                               ),
                             );
@@ -1625,28 +1719,25 @@ class _PlayerCard extends StatelessWidget {
 
                     SizedBox(height: pad * 0.4),
 
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        _GlassPill(
-                          icon: Icons.emoji_events,
-                          label: 'Sets',
-                          value: '$setsWon',
-                          color: Brand.accent,
-                          pad: pad,
-                          fontSize: badgeSize,
-                        ),
-                        SizedBox(width: pad * 0.4),
-                        _GlassPill(
-                          icon: Icons.sports_score,
-                          label: 'Legs',
-                          value: '$legsWon',
-                          color: Brand.primary,
-                          pad: pad,
-                          fontSize: badgeSize,
-                        ),
-                      ],
-                    ),
+                    // Sets/Legs nur bei X01, sonst Rundeninfo
+                    if (showSetsLegs)
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          _GlassPill(icon: Icons.emoji_events, label: 'Sets', value: '$setsWon', color: Brand.accent, pad: pad, fontSize: badgeSize),
+                          SizedBox(width: pad * 0.4),
+                          _GlassPill(icon: Icons.sports_score, label: 'Legs', value: '$legsWon', color: Brand.primary, pad: pad, fontSize: badgeSize),
+                        ],
+                      )
+                    else
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          _GlassPill(icon: Icons.trending_up_rounded, label: 'Darts', value: '${stats?.darts ?? 0}', color: modeColor, pad: pad, fontSize: badgeSize),
+                          SizedBox(width: pad * 0.4),
+                          _GlassPill(icon: Icons.analytics_rounded, label: 'Summe', value: '${stats?.sum ?? 0}', color: Brand.accent, pad: pad, fontSize: badgeSize),
+                        ],
+                      ),
                   ],
                 ),
               ),
@@ -1658,7 +1749,7 @@ class _PlayerCard extends StatelessWidget {
   }
 }
 
-// ============ SIMPLE THROW BADGE - NEU: Kleiner und ohne Farbe ============
+// ============ SIMPLE THROW BADGE ============
 class _SimpleThrowBadge extends StatelessWidget {
   final String text;
   final int value;
@@ -1666,13 +1757,7 @@ class _SimpleThrowBadge extends StatelessWidget {
   final double fontSize;
   final double pad;
 
-  const _SimpleThrowBadge({
-    required this.text,
-    required this.value,
-    this.onTap,
-    required this.fontSize,
-    required this.pad,
-  });
+  const _SimpleThrowBadge({required this.text, required this.value, this.onTap, required this.fontSize, required this.pad});
 
   String _getDisplayText() {
     final upper = text.toUpperCase().trim();
@@ -1691,9 +1776,8 @@ class _SimpleThrowBadge extends StatelessWidget {
       onTap: isActive ? onTap : null,
       child: Container(
         padding: EdgeInsets.symmetric(horizontal: pad * 0.5, vertical: pad * 0.45),
-        constraints: BoxConstraints(minHeight: fontSize * 3.5),  // Höher
+        constraints: BoxConstraints(minHeight: fontSize * 3.5),
         decoration: BoxDecoration(
-          // Dark Mode: Soliderer Hintergrund
           color: isActive
               ? (isDark ? const Color(0xFF2A3444) : Colors.white)
               : (isDark ? const Color(0xFF1A2030) : Colors.grey.withOpacity(0.05)),
@@ -1704,49 +1788,20 @@ class _SimpleThrowBadge extends StatelessWidget {
                 : (isDark ? Colors.white.withOpacity(0.05) : Colors.grey.withOpacity(0.15)),
             width: 1,
           ),
-          boxShadow: isActive && !isDark
-              ? [
-            BoxShadow(
-              color: Colors.black.withOpacity(0.04),
-              blurRadius: 4,
-              offset: const Offset(0, 2),
-            ),
-          ]
-              : [],
+          boxShadow: isActive && !isDark ? [BoxShadow(color: Colors.black.withOpacity(0.04), blurRadius: 4, offset: const Offset(0, 2))] : [],
         ),
         child: isActive
             ? Column(
           mainAxisAlignment: MainAxisAlignment.center,
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text(
-              displayText,
-              style: TextStyle(
-                color: theme.colorScheme.onSurface,
-                fontWeight: FontWeight.w600,
-                fontSize: fontSize * 1.15,  // Größere Schrift
-              ),
-            ),
+            Text(displayText, style: TextStyle(color: theme.colorScheme.onSurface, fontWeight: FontWeight.w600, fontSize: fontSize * 1.15)),
             SizedBox(height: pad * 0.15),
-            Text(
-              '$value',
-              style: TextStyle(
-                color: theme.colorScheme.onSurface.withOpacity(0.6),
-                fontWeight: FontWeight.w700,
-                fontSize: fontSize * 0.95,  // Größere Schrift
-              ),
-            ),
+            Text('$value', style: TextStyle(color: theme.colorScheme.onSurface.withOpacity(0.6), fontWeight: FontWeight.w700, fontSize: fontSize * 0.95)),
           ],
         )
             : Center(
-          child: Text(
-            '—',
-            style: TextStyle(
-              color: theme.colorScheme.onSurface.withOpacity(0.3),
-              fontWeight: FontWeight.w600,
-              fontSize: fontSize * 1.15,  // Größere Schrift
-            ),
-          ),
+          child: Text('—', style: TextStyle(color: theme.colorScheme.onSurface.withOpacity(0.3), fontWeight: FontWeight.w600, fontSize: fontSize * 1.15)),
         ),
       ),
     );
@@ -1762,14 +1817,7 @@ class _GlassPill extends StatelessWidget {
   final double pad;
   final double fontSize;
 
-  const _GlassPill({
-    required this.icon,
-    required this.label,
-    required this.value,
-    required this.color,
-    required this.pad,
-    required this.fontSize,
-  });
+  const _GlassPill({required this.icon, required this.label, required this.value, required this.color, required this.pad, required this.fontSize});
 
   @override
   Widget build(BuildContext context) {
@@ -1779,36 +1827,18 @@ class _GlassPill extends StatelessWidget {
     return Container(
       padding: EdgeInsets.symmetric(horizontal: pad * 0.6, vertical: pad * 0.3),
       decoration: BoxDecoration(
-        // Dark Mode: Komplett solider Hintergrund
         color: isDark ? color.withOpacity(0.2) : null,
-        gradient: isDark ? null : LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [color.withOpacity(0.2), color.withOpacity(0.1)],
-        ),
+        gradient: isDark ? null : LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [color.withOpacity(0.2), color.withOpacity(0.1)]),
         borderRadius: BorderRadius.circular(12),
         border: Border.all(color: color.withOpacity(isDark ? 0.4 : 0.3), width: 1.5),
-        boxShadow: isDark ? [] : [
-          BoxShadow(
-            color: color.withOpacity(0.15),
-            blurRadius: 8,
-            offset: const Offset(0, 3),
-          ),
-        ],
+        boxShadow: isDark ? [] : [BoxShadow(color: color.withOpacity(0.15), blurRadius: 8, offset: const Offset(0, 3))],
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           Icon(icon, color: color, size: fontSize * 1.1),
           SizedBox(width: pad * 0.25),
-          Text(
-            '$label: $value',
-            style: TextStyle(
-              color: color,
-              fontSize: fontSize,
-              fontWeight: FontWeight.w700,
-            ),
-          ),
+          Text('$label: $value', style: TextStyle(color: color, fontSize: fontSize, fontWeight: FontWeight.w700)),
         ],
       ),
     );
@@ -1866,7 +1896,6 @@ void _showCorrectionDialog(BuildContext context, String playerId, String playerN
                   ],
                 ),
                 SizedBox(height: pad * 0.8),
-
                 Container(
                   padding: EdgeInsets.symmetric(horizontal: pad * 0.6, vertical: pad * 0.5),
                   decoration: BoxDecoration(
@@ -1883,7 +1912,6 @@ void _showCorrectionDialog(BuildContext context, String playerId, String playerN
                   ),
                 ),
                 SizedBox(height: pad * 0.6),
-
                 Text('Multiplikator', style: TextStyle(color: theme.colorScheme.onSurface.withOpacity(0.6), fontSize: bodySize, fontWeight: FontWeight.w700)),
                 SizedBox(height: pad * 0.4),
                 Row(
@@ -1895,7 +1923,6 @@ void _showCorrectionDialog(BuildContext context, String playerId, String playerN
                   ],
                 ),
                 SizedBox(height: pad * 0.6),
-
                 Text('Zahl', style: TextStyle(color: theme.colorScheme.onSurface.withOpacity(0.6), fontSize: bodySize, fontWeight: FontWeight.w700)),
                 SizedBox(height: pad * 0.4),
                 Wrap(
@@ -1910,7 +1937,6 @@ void _showCorrectionDialog(BuildContext context, String playerId, String playerN
                   ],
                 ),
                 SizedBox(height: pad * 0.8),
-
                 Row(
                   children: [
                     Expanded(
@@ -1967,15 +1993,12 @@ class _MultiplierButton extends StatelessWidget {
     return GestureDetector(
       onTap: onTap,
       child: Container(
-        width: size,
-        height: size,
+        width: size, height: size,
         decoration: BoxDecoration(
           color: isSelected ? color : (isDark ? const Color(0xFF2A3444) : Colors.white),
           borderRadius: BorderRadius.circular(12),
           border: Border.all(color: color, width: 2),
-          boxShadow: isDark ? [] : (isSelected
-              ? [BoxShadow(color: color.withOpacity(0.4), blurRadius: 12, offset: const Offset(0, 4))]
-              : []),
+          boxShadow: isDark ? [] : (isSelected ? [BoxShadow(color: color.withOpacity(0.4), blurRadius: 12, offset: const Offset(0, 4))] : []),
         ),
         child: Center(child: Text(label, style: TextStyle(color: isSelected ? Colors.white : color, fontSize: size * 0.5, fontWeight: FontWeight.w900))),
       ),
@@ -1999,34 +2022,18 @@ class _NumberButton extends StatelessWidget {
     return GestureDetector(
       onTap: isDisabled ? null : onTap,
       child: Container(
-        width: size,
-        height: size,
+        width: size, height: size,
         decoration: BoxDecoration(
-          color: isDisabled
-              ? (isDark ? const Color(0xFF1A2030) : Colors.grey.shade200)
-              : (isDark ? const Color(0xFF2A3444) : Colors.white),
+          color: isDisabled ? (isDark ? const Color(0xFF1A2030) : Colors.grey.shade200) : (isDark ? const Color(0xFF2A3444) : Colors.white),
           borderRadius: BorderRadius.circular(10),
           border: Border.all(
-            color: isDisabled
-                ? (isDark ? Colors.white.withOpacity(0.05) : Colors.grey.shade300)
-                : Brand.primary.withOpacity(isDark ? 0.4 : 0.3),
+            color: isDisabled ? (isDark ? Colors.white.withOpacity(0.05) : Colors.grey.shade300) : Brand.primary.withOpacity(isDark ? 0.4 : 0.3),
             width: 1.5,
           ),
-          boxShadow: isDark ? [] : (isDisabled
-              ? []
-              : [BoxShadow(color: Colors.black.withOpacity(0.05), blurRadius: 4, offset: const Offset(0, 2))]),
+          boxShadow: isDark ? [] : (isDisabled ? [] : [BoxShadow(color: Colors.black.withOpacity(0.05), blurRadius: 4, offset: const Offset(0, 2))]),
         ),
         child: Center(
-          child: Text(
-            number,
-            style: TextStyle(
-              color: isDisabled
-                  ? (isDark ? Colors.white.withOpacity(0.3) : Colors.grey.shade400)
-                  : theme.colorScheme.onSurface,
-              fontSize: size * 0.35,
-              fontWeight: FontWeight.w700,
-            ),
-          ),
+          child: Text(number, style: TextStyle(color: isDisabled ? (isDark ? Colors.white.withOpacity(0.3) : Colors.grey.shade400) : theme.colorScheme.onSurface, fontSize: size * 0.35, fontWeight: FontWeight.w700)),
         ),
       ),
     );

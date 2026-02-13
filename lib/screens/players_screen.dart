@@ -47,6 +47,10 @@ class PlayersScreen extends StatefulWidget {
 class _PlayersScreenState extends State<PlayersScreen> {
   static const int _maxPlayers = 4;
 
+  // ========== GAME MODE ==========
+  String _gameMode = 'x01'; // 'x01', 'shanghai', 'bestof9'
+
+  // ========== X01 SETTINGS ==========
   final List<int> _pointOptions = const [301, 501, 701, 1001];
   int _points = 501;
 
@@ -75,7 +79,10 @@ class _PlayersScreenState extends State<PlayersScreen> {
     final prefs = await SharedPreferences.getInstance();
     final saved = prefs.getStringList('players') ?? <String>[];
     final savedAvatars = prefs.getStringList('playerAvatars') ?? <String>[];
+    final savedMode = prefs.getString('gameMode') ?? 'x01';
     final initial = (saved.isEmpty ? [''] : saved.take(_maxPlayers)).toList();
+
+    _gameMode = savedMode;
 
     for (int i = 0; i < initial.length; i++) {
       _ctrls.add(TextEditingController(text: initial[i]));
@@ -139,6 +146,152 @@ class _PlayersScreenState extends State<PlayersScreen> {
     final n = _ctrls[i].text.trim().toLowerCase();
     if (n.isEmpty) return false;
     return _ctrls.where((c) => c.text.trim().toLowerCase() == n).length > 1;
+  }
+
+  // ========== MODUS-HILFE DIALOG ==========
+  void _showModeHelpDialog(double pad, double radius, double iconSize, double iconPad, double titleSize, double labelSize) {
+    final theme = Theme.of(context);
+    final bodySize = (labelSize * 0.95).clamp(10.0, 18.0);
+
+    // Modus-spezifische Farben & Texte
+    Color modeColor1;
+    Color modeColor2;
+    String modeLabel;
+    IconData modeIcon;
+    List<_HelpEntry> helpItems;
+
+    switch (_gameMode) {
+      case 'shanghai':
+        modeColor1 = const Color(0xFF10B981);
+        modeColor2 = const Color(0xFF059669);
+        modeLabel = 'Shanghai';
+        modeIcon = Icons.auto_awesome_rounded;
+        helpItems = [
+          _HelpEntry(Icons.repeat_rounded, '20 Runden', 'In Runde 1 zählt nur die 1, in Runde 2 die 2, usw. bis Runde 20.'),
+          _HelpEntry(Icons.calculate_rounded, 'Punkte', 'Single ×1, Double ×2, Triple ×3 – multipliziert mit der Rundenzahl.'),
+          _HelpEntry(Icons.emoji_events_rounded, 'Shanghai!', 'Wer in einer Runde Single + Double + Triple der Rundenzahl trifft, gewinnt sofort!'),
+          _HelpEntry(Icons.leaderboard_rounded, 'Gewinner', 'Nach 20 Runden gewinnt der Spieler mit den meisten Punkten.'),
+        ];
+        break;
+      case 'bestof9':
+        modeColor1 = const Color(0xFF8B5CF6);
+        modeColor2 = const Color(0xFF7C3AED);
+        modeLabel = 'Best of 9';
+        modeIcon = Icons.filter_9_plus_rounded;
+        helpItems = [
+          _HelpEntry(Icons.sports_score_rounded, '3 Runden × 3 Darts', '3 Runden mit je 3 Darts – insgesamt 9 Darts pro Spieler.'),
+          _HelpEntry(Icons.ads_click_rounded, 'Alle Felder zählen', 'Jeder Treffer auf dem Board bringt Punkte – wirf auf deine Lieblingsfelder.'),
+          _HelpEntry(Icons.trending_up_rounded, 'Punkte sammeln', 'Versuche in jeder Runde so viele Punkte wie möglich zu sammeln.'),
+          _HelpEntry(Icons.emoji_events_rounded, 'Gewinner', 'Nach 9 Darts gewinnt der Spieler mit den meisten Punkten.'),
+        ];
+        break;
+      default: // x01
+        modeColor1 = const Color(0xFFF59E0B);
+        modeColor2 = const Color(0xFFD97706);
+        modeLabel = 'X01';
+        modeIcon = Icons.gps_fixed_rounded;
+        helpItems = [
+          _HelpEntry(Icons.flag_rounded, 'Startpunkte', 'Jeder Spieler startet mit der gewählten Punktzahl (z.B. 501) und spielt auf 0 runter.'),
+          _HelpEntry(Icons.track_changes_rounded, 'Würfe', 'Pro Runde hat jeder Spieler 3 Darts. Die geworfenen Punkte werden vom Score abgezogen.'),
+          _HelpEntry(Icons.check_circle_outline, 'Checkout', 'Je nach Regel muss das letzte Feld ein Single, Double oder Master (Double/Triple) sein.'),
+          _HelpEntry(Icons.block_rounded, 'Überworfen', 'Wird der Score unter 0 oder unter den Checkout-Wert geworfen, wird die Runde zurückgesetzt.'),
+          _HelpEntry(Icons.emoji_events_rounded, 'Gewinner', 'Wer zuerst genau 0 Punkte erreicht (mit korrektem Checkout), gewinnt das Leg.'),
+        ];
+    }
+
+    showDialog(
+      context: context,
+      builder: (context) => Dialog(
+        backgroundColor: theme.cardColor,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(radius)),
+        child: Container(
+          constraints: BoxConstraints(maxWidth: 500, maxHeight: MediaQuery.of(context).size.height * 0.85),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              // Header mit Modus-Gradient
+              Container(
+                padding: EdgeInsets.all(pad),
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(colors: [modeColor1, modeColor2]),
+                  borderRadius: BorderRadius.only(
+                    topLeft: Radius.circular(radius),
+                    topRight: Radius.circular(radius),
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    Icon(modeIcon, color: Colors.white, size: iconSize),
+                    SizedBox(width: pad * 0.6),
+                    Expanded(
+                      child: Text(
+                        'Spielregeln – $modeLabel',
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: titleSize,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
+                    GestureDetector(
+                      onTap: () => Navigator.pop(context),
+                      child: Icon(Icons.close_rounded, color: Colors.white70, size: iconSize),
+                    ),
+                  ],
+                ),
+              ),
+              // Hilfe-Einträge
+              Flexible(
+                child: SingleChildScrollView(
+                  padding: EdgeInsets.all(pad),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: helpItems.asMap().entries.map((entry) {
+                      final i = entry.key;
+                      final item = entry.value;
+                      return Padding(
+                        padding: EdgeInsets.only(bottom: i < helpItems.length - 1 ? pad * 0.8 : 0),
+                        child: _buildModeHelpItem(
+                          item.icon, item.title, item.text,
+                          iconSize, bodySize, pad, theme, modeColor1,
+                        ),
+                      );
+                    }).toList(),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildModeHelpItem(IconData icon, String title, String text, double iconSize, double bodySize, double pad, ThemeData theme, Color color) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Container(
+          padding: EdgeInsets.all(pad * 0.4),
+          decoration: BoxDecoration(
+            color: color.withOpacity(0.1),
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: Icon(icon, color: color, size: iconSize * 0.85),
+        ),
+        SizedBox(width: pad * 0.6),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(title, style: TextStyle(color: theme.colorScheme.onSurface, fontSize: bodySize * 1.1, fontWeight: FontWeight.w700)),
+              const SizedBox(height: 4),
+              Text(text, style: TextStyle(color: theme.colorScheme.onSurface.withOpacity(0.6), fontSize: bodySize, height: 1.4)),
+            ],
+          ),
+        ),
+      ],
+    );
   }
 
   /// Prüft ob Spieler bereits in der Datenbank existieren
@@ -214,6 +367,7 @@ class _PlayersScreenState extends State<PlayersScreen> {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setStringList('players', names);
     await prefs.setStringList('playerAvatars', _avatarIndices.map((i) => i.toString()).toList());
+    await prefs.setString('gameMode', _gameMode);
 
     for (int i = 0; i < names.length; i++) {
       try {
@@ -228,13 +382,6 @@ class _PlayersScreenState extends State<PlayersScreen> {
 
     if (!mounted) return;
 
-    final settings = GameSettings(
-      points: _points,
-      checkout: _outRule,
-      bestOfSets: _bestOfSets,
-      legsPerSet: _bestOfLegsPerSet,
-    );
-
     final players = names.asMap().entries.map((e) {
       return PlayerModel(
         id: '${e.key + 1}',
@@ -243,33 +390,107 @@ class _PlayersScreenState extends State<PlayersScreen> {
       );
     }).toList();
 
-    // ========== SYNC FÜR ALLE CLIENTS ==========
     final rosterData = players.map((p) => {
       'id': p.id,
       'name': p.name,
       'avatar_index': p.avatarIndex,
     }).toList();
 
-    await globalWsClient?.sendRoster(
-      rosterData,
-      startingScore: settings.points,
-      checkout: settings.checkout,
-      bestOfSets: settings.bestOfSets,
-      legsPerSet: settings.legsPerSet,
-    );
+    if (_gameMode == 'shanghai') {
+      // ========== SHANGHAI STARTEN ==========
+      final settings = GameSettings(
+        points: 0,
+        checkout: 'Shanghai',
+        bestOfSets: 1,
+        legsPerSet: 1,
+      );
 
-    globalWsClient?.sendNavigate('/game', {
-      'settings': {
-        'startingScore': settings.points,
-        'checkout': settings.checkout,
-        'bestOfSets': settings.bestOfSets,
-        'legsPerSet': settings.legsPerSet,
-      },
-      'players': rosterData,
-    });
+      await globalWsClient?.sendRoster(
+        rosterData,
+        startingScore: 0,
+        checkout: 'Shanghai',
+        bestOfSets: 1,
+        legsPerSet: 1,
+      );
 
-    if (!mounted) return;
-    Navigator.of(context).pushNamed('/game', arguments: {'settings': settings, 'players': players});
+      globalWsClient?.sendNavigate('/game', {
+        'settings': {
+          'gameMode': 'shanghai',
+          'startingScore': 0,
+          'checkout': 'Shanghai',
+        },
+        'players': rosterData,
+      });
+
+      if (!mounted) return;
+      Navigator.of(context).pushNamed('/game', arguments: {
+        'settings': settings,
+        'players': players,
+        'gameMode': 'shanghai',
+      });
+    } else if (_gameMode == 'bestof9') {
+      // ========== BEST OF 9 STARTEN ==========
+      final settings = GameSettings(
+        points: 0,
+        checkout: 'Best of 9',
+        bestOfSets: 1,
+        legsPerSet: 1,
+      );
+
+      await globalWsClient?.sendRoster(
+        rosterData,
+        startingScore: 0,
+        checkout: 'Best of 9',
+        bestOfSets: 1,
+        legsPerSet: 1,
+      );
+
+      globalWsClient?.sendNavigate('/game', {
+        'settings': {
+          'gameMode': 'bestof9',
+          'startingScore': 0,
+          'checkout': 'Best of 9',
+          'rounds': 9,
+        },
+        'players': rosterData,
+      });
+
+      if (!mounted) return;
+      Navigator.of(context).pushNamed('/game', arguments: {
+        'settings': settings,
+        'players': players,
+        'gameMode': 'bestof9',
+      });
+    } else {
+      // ========== X01 STARTEN ==========
+      final settings = GameSettings(
+        points: _points,
+        checkout: _outRule,
+        bestOfSets: _bestOfSets,
+        legsPerSet: _bestOfLegsPerSet,
+      );
+
+      await globalWsClient?.sendRoster(
+        rosterData,
+        startingScore: settings.points,
+        checkout: settings.checkout,
+        bestOfSets: settings.bestOfSets,
+        legsPerSet: settings.legsPerSet,
+      );
+
+      globalWsClient?.sendNavigate('/game', {
+        'settings': {
+          'startingScore': settings.points,
+          'checkout': settings.checkout,
+          'bestOfSets': settings.bestOfSets,
+          'legsPerSet': settings.legsPerSet,
+        },
+        'players': rosterData,
+      });
+
+      if (!mounted) return;
+      Navigator.of(context).pushNamed('/game', arguments: {'settings': settings, 'players': players});
+    }
   }
 
   @override
@@ -290,6 +511,14 @@ class _PlayersScreenState extends State<PlayersScreen> {
     // Akzentfarben bleiben fix
     const buttonColor1 = Color(0xFFDAAA47);
     const buttonColor2 = Color(0xFFD39521);
+
+    // Shanghai Akzentfarben
+    const shanghaiColor1 = Color(0xFF10B981);
+    const shanghaiColor2 = Color(0xFF059669);
+
+    // Best of 9 Akzentfarben
+    const bestOf9Color1 = Color(0xFF8B5CF6);
+    const bestOf9Color2 = Color(0xFF7C3AED);
 
     final mq = MediaQuery.of(context);
     final h = mq.size.height - mq.padding.top - mq.padding.bottom;
@@ -361,6 +590,19 @@ class _PlayersScreenState extends State<PlayersScreen> {
         ? (isLandscape && h >= 400)
         : (w >= 900 && h >= 500);
 
+    final startLabel = _gameMode == 'x01' ? 'X01 starten'
+        : _gameMode == 'shanghai' ? 'Shanghai starten'
+        : 'Best of 9 starten';
+    const x01Color1 = Color(0xFFF59E0B);
+    const x01Color2 = Color(0xFFD97706);
+    final startGradient = _gameMode == 'x01'
+        ? const LinearGradient(colors: [x01Color1, x01Color2])
+        : _gameMode == 'shanghai'
+        ? const LinearGradient(colors: [shanghaiColor1, shanghaiColor2])
+        : const LinearGradient(colors: [bestOf9Color1, bestOf9Color2]);
+    final startShadowColor = _gameMode == 'x01' ? x01Color1
+        : _gameMode == 'shanghai' ? shanghaiColor1 : bestOf9Color1;
+
     return Scaffold(
       backgroundColor: bgColor,
       resizeToAvoidBottomInset: false,
@@ -393,6 +635,20 @@ class _PlayersScreenState extends State<PlayersScreen> {
                         ],
                       ),
                     ),
+                    // ===== HILFE BUTTON =====
+                    GestureDetector(
+                      onTap: () => _showModeHelpDialog(pad, radius, iconSize, iconPad, titleSize, labelSize),
+                      child: Container(
+                        padding: EdgeInsets.all(iconPad * 0.8),
+                        decoration: BoxDecoration(
+                          color: cardBg,
+                          borderRadius: BorderRadius.circular(iconPad + 2),
+                          boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.08), blurRadius: 8, offset: const Offset(0, 2))],
+                        ),
+                        child: Icon(Icons.help_outline_rounded, color: textDark, size: iconSize),
+                      ),
+                    ),
+                    SizedBox(width: gap * 0.4),
                     // ===== MENÜ BUTTON =====
                     GestureDetector(
                       onTap: () => AppMenu.show(context, currentRoute: '/players'),
@@ -414,14 +670,31 @@ class _PlayersScreenState extends State<PlayersScreen> {
                     ? Row(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Expanded(child: _buildModeCard(pad, radius, iconSize, iconPad, titleSize, labelSize, optionFont, optionH, optionV, optionGap, gap, cardBg, textDark, textMedium, textLight, bgColor, buttonColor1, buttonColor2)),
+                    // ===== LINKE SEITE: MODE CARDS PAGER =====
+                    Expanded(
+                      child: _MobileCardPager(
+                        cards: [
+                          _buildModeCard(pad: pad, radius: radius, iconSize: iconSize, iconPad: iconPad, titleSize: titleSize, labelSize: labelSize, optionFont: optionFont, optionH: optionH, optionV: optionV, optionGap: optionGap, sectionGap: gap, cardBg: cardBg, textDark: textDark, textMedium: textMedium, textLight: textLight, bgColor: bgColor, buttonColor1: buttonColor1, buttonColor2: buttonColor2),
+                          _buildShanghaiCard(pad: pad, radius: radius, iconSize: iconSize, iconPad: iconPad, titleSize: titleSize, labelSize: labelSize, sectionGap: gap, cardBg: cardBg, textDark: textDark, textMedium: textMedium, textLight: textLight, bgColor: bgColor, shanghaiColor1: shanghaiColor1, shanghaiColor2: shanghaiColor2),
+                          _buildBestOf9Card(pad: pad, radius: radius, iconSize: iconSize, iconPad: iconPad, titleSize: titleSize, labelSize: labelSize, sectionGap: gap, cardBg: cardBg, textDark: textDark, textMedium: textMedium, textLight: textLight, bgColor: bgColor, bestOf9Color1: bestOf9Color1, bestOf9Color2: bestOf9Color2),
+                        ],
+                        dotSize: (8 * s).clamp(6.0, 12.0),
+                        dotGap: gap * 0.5,
+                        primary: primary,
+                        textLight: textLight,
+                      ),
+                    ),
                     SizedBox(width: gap),
                     Expanded(child: _buildPlayersCard(pad, radius, iconSize, iconPad, titleSize, labelSize, inputFont, inputH, inputV, inputGap, avatarSize, cardBg, textDark, textMedium, textLight, bgColor, primary, secondary)),
                   ],
                 )
                     : _MobileCardPager(
-                  modeCard: _buildModeCard(pad, radius, iconSize, iconPad, titleSize, labelSize, optionFont, optionH, optionV, optionGap, gap, cardBg, textDark, textMedium, textLight, bgColor, buttonColor1, buttonColor2),
-                  playersCard: _buildPlayersCard(pad, radius, iconSize, iconPad, titleSize, labelSize, inputFont, inputH, inputV, inputGap, avatarSize, cardBg, textDark, textMedium, textLight, bgColor, primary, secondary),
+                  cards: [
+                    _buildModeCard(pad: pad, radius: radius, iconSize: iconSize, iconPad: iconPad, titleSize: titleSize, labelSize: labelSize, optionFont: optionFont, optionH: optionH, optionV: optionV, optionGap: optionGap, sectionGap: gap, cardBg: cardBg, textDark: textDark, textMedium: textMedium, textLight: textLight, bgColor: bgColor, buttonColor1: buttonColor1, buttonColor2: buttonColor2),
+                    _buildShanghaiCard(pad: pad, radius: radius, iconSize: iconSize, iconPad: iconPad, titleSize: titleSize, labelSize: labelSize, sectionGap: gap, cardBg: cardBg, textDark: textDark, textMedium: textMedium, textLight: textLight, bgColor: bgColor, shanghaiColor1: shanghaiColor1, shanghaiColor2: shanghaiColor2),
+                    _buildBestOf9Card(pad: pad, radius: radius, iconSize: iconSize, iconPad: iconPad, titleSize: titleSize, labelSize: labelSize, sectionGap: gap, cardBg: cardBg, textDark: textDark, textMedium: textMedium, textLight: textLight, bgColor: bgColor, bestOf9Color1: bestOf9Color1, bestOf9Color2: bestOf9Color2),
+                    _buildPlayersCard(pad, radius, iconSize, iconPad, titleSize, labelSize, inputFont, inputH, inputV, inputGap, avatarSize, cardBg, textDark, textMedium, textLight, bgColor, primary, secondary),
+                  ],
                   dotSize: (8 * s).clamp(6.0, 12.0),
                   dotGap: gap * 0.5,
                   primary: primary,
@@ -434,9 +707,9 @@ class _PlayersScreenState extends State<PlayersScreen> {
                 child: Container(
                   decoration: BoxDecoration(
                     borderRadius: BorderRadius.circular(radius),
-                    gradient: _canStart ? LinearGradient(colors: [primary, primaryLight]) : null,
+                    gradient: _canStart ? startGradient : null,
                     color: _canStart ? null : Colors.grey.shade300,
-                    boxShadow: _canStart ? [BoxShadow(color: primary.withOpacity(0.3), blurRadius: 14, offset: const Offset(0, 5))] : null,
+                    boxShadow: _canStart ? [BoxShadow(color: startShadowColor.withOpacity(0.3), blurRadius: 14, offset: const Offset(0, 5))] : null,
                   ),
                   child: Material(
                     color: Colors.transparent,
@@ -450,7 +723,7 @@ class _PlayersScreenState extends State<PlayersScreen> {
                           children: [
                             Icon(Icons.play_arrow_rounded, size: btnIcon, color: _canStart ? Colors.white : Colors.grey.shade500),
                             SizedBox(width: gap * 0.5),
-                            Text('Spiel starten', style: TextStyle(color: _canStart ? Colors.white : Colors.grey.shade500, fontSize: btnFont, fontWeight: FontWeight.w700)),
+                            Text(startLabel, style: TextStyle(color: _canStart ? Colors.white : Colors.grey.shade500, fontSize: btnFont, fontWeight: FontWeight.w700)),
                           ],
                         ),
                       ),
@@ -465,13 +738,17 @@ class _PlayersScreenState extends State<PlayersScreen> {
     );
   }
 
-  // ============ MODE CARD ============
-  Widget _buildModeCard(double pad, double radius, double iconSize, double iconPad, double titleSize, double labelSize, double optionFont, double optionH, double optionV, double optionGap, double sectionGap, Color cardBg, Color textDark, Color textMedium, Color textLight, Color bgColor, Color buttonColor1, Color buttonColor2) {
+  // ============ MODE CARD (X01) ============
+  Widget _buildModeCard({Key? key, required double pad, required double radius, required double iconSize, required double iconPad, required double titleSize, required double labelSize, required double optionFont, required double optionH, required double optionV, required double optionGap, required double sectionGap, required Color cardBg, required Color textDark, required Color textMedium, required Color textLight, required Color bgColor, required Color buttonColor1, required Color buttonColor2}) {
+    final isSelected = _gameMode == 'x01';
+
     return Container(
+      key: key,
       padding: EdgeInsets.all(pad * 0.8),
       decoration: BoxDecoration(
         color: cardBg,
         borderRadius: BorderRadius.circular(radius),
+        border: isSelected ? Border.all(color: buttonColor1.withOpacity(0.5), width: 2) : null,
         boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.06), blurRadius: 14, offset: const Offset(0, 5))],
       ),
       child: Column(
@@ -482,10 +759,17 @@ class _PlayersScreenState extends State<PlayersScreen> {
               Container(
                 padding: EdgeInsets.all(iconPad),
                 decoration: BoxDecoration(gradient: LinearGradient(colors: [buttonColor1, buttonColor2]), borderRadius: BorderRadius.circular(iconPad + 3)),
-                child: Icon(Icons.settings_rounded, color: Colors.white, size: iconSize),
+                child: Icon(Icons.gps_fixed_rounded, color: Colors.white, size: iconSize),
               ),
               SizedBox(width: iconPad + 2),
-              Text('Spielmodus', style: TextStyle(color: textDark, fontSize: titleSize, fontWeight: FontWeight.w700)),
+              Expanded(
+                child: Text('X01', style: TextStyle(color: textDark, fontSize: titleSize, fontWeight: FontWeight.w700)),
+              ),
+              // Selection Indicator
+              GestureDetector(
+                onTap: () => setState(() => _gameMode = 'x01'),
+                child: _buildModeIndicator(isSelected, buttonColor1, iconSize),
+              ),
             ],
           ),
           SizedBox(height: sectionGap * 0.4),
@@ -526,6 +810,279 @@ class _PlayersScreenState extends State<PlayersScreen> {
           ),
         ],
       ),
+    );
+  }
+
+  // ============ SHANGHAI CARD ============
+  Widget _buildShanghaiCard({Key? key, required double pad, required double radius, required double iconSize, required double iconPad, required double titleSize, required double labelSize, required double sectionGap, required Color cardBg, required Color textDark, required Color textMedium, required Color textLight, required Color bgColor, required Color shanghaiColor1, required Color shanghaiColor2}) {
+    final isSelected = _gameMode == 'shanghai';
+    final ruleSize = (labelSize * 0.95).clamp(10.0, 22.0);
+    final tileRadius = (radius * 0.6).clamp(8.0, 16.0);
+    final tilePad = (pad * 0.55).clamp(6.0, 16.0);
+
+    return Container(
+      key: key,
+      padding: EdgeInsets.all(pad * 0.8),
+      decoration: BoxDecoration(
+        color: cardBg,
+        borderRadius: BorderRadius.circular(radius),
+        border: isSelected ? Border.all(color: shanghaiColor1.withOpacity(0.5), width: 2) : null,
+        boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.06), blurRadius: 14, offset: const Offset(0, 5))],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // Header
+          Row(
+            children: [
+              Container(
+                padding: EdgeInsets.all(iconPad),
+                decoration: BoxDecoration(gradient: LinearGradient(colors: [shanghaiColor1, shanghaiColor2]), borderRadius: BorderRadius.circular(iconPad + 3)),
+                child: Icon(Icons.auto_awesome_rounded, color: Colors.white, size: iconSize),
+              ),
+              SizedBox(width: iconPad + 2),
+              Expanded(
+                child: Text('Shanghai', style: TextStyle(color: textDark, fontSize: titleSize, fontWeight: FontWeight.w700)),
+              ),
+              GestureDetector(
+                onTap: () => setState(() => _gameMode = 'shanghai'),
+                child: _buildModeIndicator(isSelected, shanghaiColor1, iconSize),
+              ),
+            ],
+          ),
+          SizedBox(height: sectionGap * 0.8),
+
+          // Regeln als Tiles
+          Expanded(
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+              children: [
+                // Runden
+                _shanghaiTile(
+                  icon: Icons.repeat_rounded,
+                  title: '20 Runden',
+                  subtitle: 'Runde 1 → Zahl 1, Runde 2 → Zahl 2, ...',
+                  color: shanghaiColor1,
+                  bgColor: bgColor,
+                  textDark: textDark,
+                  textMedium: textMedium,
+                  fontSize: ruleSize,
+                  tilePad: tilePad,
+                  tileRadius: tileRadius,
+                ),
+                // Punkte
+                _shanghaiTile(
+                  icon: Icons.calculate_rounded,
+                  title: 'S ×1  ·  D ×2  ·  T ×3',
+                  subtitle: 'Multipliziert mit der Rundenzahl',
+                  color: const Color(0xFF3B82F6),
+                  bgColor: bgColor,
+                  textDark: textDark,
+                  textMedium: textMedium,
+                  fontSize: ruleSize,
+                  tilePad: tilePad,
+                  tileRadius: tileRadius,
+                ),
+                // Shanghai
+                _shanghaiTile(
+                  icon: Icons.emoji_events_rounded,
+                  title: 'S + D + T = Sofortsieg!',
+                  subtitle: 'Shanghai beendet das Spiel sofort',
+                  color: const Color(0xFFEF4444),
+                  bgColor: bgColor,
+                  textDark: textDark,
+                  textMedium: textMedium,
+                  fontSize: ruleSize,
+                  tilePad: tilePad,
+                  tileRadius: tileRadius,
+                  highlight: true,
+                ),
+                // Gewinner
+                _shanghaiTile(
+                  icon: Icons.leaderboard_rounded,
+                  title: 'Meiste Punkte gewinnt',
+                  subtitle: 'Falls kein Shanghai fällt',
+                  color: const Color(0xFFF59E0B),
+                  bgColor: bgColor,
+                  textDark: textDark,
+                  textMedium: textMedium,
+                  fontSize: ruleSize,
+                  tilePad: tilePad,
+                  tileRadius: tileRadius,
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _shanghaiTile({
+    required IconData icon,
+    required String title,
+    required String subtitle,
+    required Color color,
+    required Color bgColor,
+    required Color textDark,
+    required Color textMedium,
+    required double fontSize,
+    required double tilePad,
+    required double tileRadius,
+    bool highlight = false,
+  }) {
+    return Container(
+      padding: EdgeInsets.all(tilePad),
+      decoration: BoxDecoration(
+        color: highlight ? color.withOpacity(0.08) : bgColor,
+        borderRadius: BorderRadius.circular(tileRadius),
+        border: Border.all(
+          color: highlight ? color.withOpacity(0.3) : textMedium.withOpacity(0.1),
+          width: highlight ? 1.5 : 1,
+        ),
+      ),
+      child: Row(
+        children: [
+          Container(
+            padding: EdgeInsets.all(tilePad * 0.6),
+            decoration: BoxDecoration(
+              color: color.withOpacity(0.12),
+              borderRadius: BorderRadius.circular(tileRadius * 0.7),
+            ),
+            child: Icon(icon, color: color, size: fontSize * 1.4),
+          ),
+          SizedBox(width: tilePad * 0.8),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(title, style: TextStyle(color: textDark, fontSize: fontSize, fontWeight: FontWeight.w700)),
+                SizedBox(height: 1),
+                Text(subtitle, style: TextStyle(color: textMedium, fontSize: fontSize * 0.8)),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // ============ BEST OF 9 CARD ============
+  Widget _buildBestOf9Card({Key? key, required double pad, required double radius, required double iconSize, required double iconPad, required double titleSize, required double labelSize, required double sectionGap, required Color cardBg, required Color textDark, required Color textMedium, required Color textLight, required Color bgColor, required Color bestOf9Color1, required Color bestOf9Color2}) {
+    final isSelected = _gameMode == 'bestof9';
+    final ruleSize = (labelSize * 0.95).clamp(10.0, 22.0);
+    final tileRadius = (radius * 0.6).clamp(8.0, 16.0);
+    final tilePad = (pad * 0.55).clamp(6.0, 16.0);
+
+    return Container(
+      key: key,
+      padding: EdgeInsets.all(pad * 0.8),
+      decoration: BoxDecoration(
+        color: cardBg,
+        borderRadius: BorderRadius.circular(radius),
+        border: isSelected ? Border.all(color: bestOf9Color1.withOpacity(0.5), width: 2) : null,
+        boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.06), blurRadius: 14, offset: const Offset(0, 5))],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                padding: EdgeInsets.all(iconPad),
+                decoration: BoxDecoration(gradient: LinearGradient(colors: [bestOf9Color1, bestOf9Color2]), borderRadius: BorderRadius.circular(iconPad + 3)),
+                child: Icon(Icons.filter_9_plus_rounded, color: Colors.white, size: iconSize),
+              ),
+              SizedBox(width: iconPad + 2),
+              Expanded(
+                child: Text('Best of 9', style: TextStyle(color: textDark, fontSize: titleSize, fontWeight: FontWeight.w700)),
+              ),
+              GestureDetector(
+                onTap: () => setState(() => _gameMode = 'bestof9'),
+                child: _buildModeIndicator(isSelected, bestOf9Color1, iconSize),
+              ),
+            ],
+          ),
+          SizedBox(height: sectionGap * 0.8),
+          Expanded(
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+              children: [
+                _shanghaiTile(
+                  icon: Icons.sports_score_rounded,
+                  title: '9 Runden',
+                  subtitle: 'Wirf auf beliebige Felder',
+                  color: bestOf9Color1,
+                  bgColor: bgColor,
+                  textDark: textDark,
+                  textMedium: textMedium,
+                  fontSize: ruleSize,
+                  tilePad: tilePad,
+                  tileRadius: tileRadius,
+                ),
+                _shanghaiTile(
+                  icon: Icons.ads_click_rounded,
+                  title: '3 Darts pro Runde',
+                  subtitle: 'Jeder Treffer zählt',
+                  color: const Color(0xFF3B82F6),
+                  bgColor: bgColor,
+                  textDark: textDark,
+                  textMedium: textMedium,
+                  fontSize: ruleSize,
+                  tilePad: tilePad,
+                  tileRadius: tileRadius,
+                ),
+                _shanghaiTile(
+                  icon: Icons.trending_up_rounded,
+                  title: 'Sammle so viele Punkte wie möglich',
+                  subtitle: 'Alle Felder sind gültig',
+                  color: const Color(0xFFF59E0B),
+                  bgColor: bgColor,
+                  textDark: textDark,
+                  textMedium: textMedium,
+                  fontSize: ruleSize,
+                  tilePad: tilePad,
+                  tileRadius: tileRadius,
+                ),
+                _shanghaiTile(
+                  icon: Icons.emoji_events_rounded,
+                  title: 'Höchste Punktzahl gewinnt',
+                  subtitle: 'Nach 9 Runden wird abgerechnet',
+                  color: const Color(0xFFEF4444),
+                  bgColor: bgColor,
+                  textDark: textDark,
+                  textMedium: textMedium,
+                  fontSize: ruleSize,
+                  tilePad: tilePad,
+                  tileRadius: tileRadius,
+                  highlight: true,
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // ============ MODE SELECTION INDICATOR ============
+  Widget _buildModeIndicator(bool isSelected, Color color, double iconSize) {
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 200),
+      width: iconSize * 1.1,
+      height: iconSize * 1.1,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        color: isSelected ? color : Colors.transparent,
+        border: Border.all(
+          color: isSelected ? color : color.withOpacity(0.3),
+          width: 2,
+        ),
+      ),
+      child: isSelected
+          ? Icon(Icons.check_rounded, color: Colors.white, size: iconSize * 0.7)
+          : null,
     );
   }
 
@@ -699,6 +1256,14 @@ class _PlayersScreenState extends State<PlayersScreen> {
   }
 }
 
+// ============ HELP ENTRY DATA CLASS ============
+class _HelpEntry {
+  final IconData icon;
+  final String title;
+  final String text;
+  const _HelpEntry(this.icon, this.title, this.text);
+}
+
 // ============ EXISTING PLAYERS DIALOG ============
 class _ExistingPlayersDialog extends StatelessWidget {
   final List<Map<String, dynamic>> existingPlayers;
@@ -803,7 +1368,6 @@ class _ExistingPlayersDialog extends StatelessWidget {
                       ),
                       child: Row(
                         children: [
-                          // Avatar
                           Container(
                             width: avatarSize,
                             height: avatarSize,
@@ -815,7 +1379,6 @@ class _ExistingPlayersDialog extends StatelessWidget {
                             child: Icon(avatar.icon, color: avatar.color, size: avatarSize * 0.5),
                           ),
                           SizedBox(width: pad * 0.6),
-                          // Name & Stats
                           Expanded(
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
@@ -849,7 +1412,6 @@ class _ExistingPlayersDialog extends StatelessWidget {
                               ],
                             ),
                           ),
-                          // Check Icon
                           Icon(
                             Icons.check_circle,
                             color: secondary,
@@ -1064,22 +1626,22 @@ class _AvatarPickerDialog extends StatelessWidget {
   }
 }
 
-// ============ MOBILE CARD PAGER ============
+// ============ MOBILE CARD PAGER (jetzt mit N cards) ============
 class _MobileCardPager extends StatefulWidget {
-  final Widget modeCard;
-  final Widget playersCard;
+  final List<Widget> cards;
   final double dotSize;
   final double dotGap;
   final Color primary;
   final Color textLight;
+  final Function(int)? onPageChanged;
 
   const _MobileCardPager({
-    required this.modeCard,
-    required this.playersCard,
+    required this.cards,
     required this.dotSize,
     required this.dotGap,
     required this.primary,
     required this.textLight,
+    this.onPageChanged,
   });
 
   @override
@@ -1103,14 +1665,17 @@ class _MobileCardPagerState extends State<_MobileCardPager> {
         Expanded(
           child: PageView(
             controller: _pageController,
-            onPageChanged: (index) => setState(() => _currentPage = index),
-            children: [widget.modeCard, widget.playersCard],
+            onPageChanged: (index) {
+              setState(() => _currentPage = index);
+              widget.onPageChanged?.call(index);
+            },
+            children: widget.cards,
           ),
         ),
         SizedBox(height: widget.dotGap),
         Row(
           mainAxisAlignment: MainAxisAlignment.center,
-          children: List.generate(2, (index) {
+          children: List.generate(widget.cards.length, (index) {
             final isActive = index == _currentPage;
             return GestureDetector(
               onTap: () => _pageController.animateToPage(index, duration: const Duration(milliseconds: 300), curve: Curves.easeInOut),
