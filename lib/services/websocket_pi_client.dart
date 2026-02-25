@@ -7,6 +7,9 @@ import 'pi_client_base.dart';
 
 typedef ScreenSyncCallback = void Function(String route, Map<String, dynamic>? args);
 
+/// Callback fuer LED-Status Updates vom Server
+typedef LightingStatusCallback = void Function(bool enabled);
+
 class WebSocketPiClient implements PiClientBase {
   html.WebSocket? _socket;
 
@@ -14,7 +17,7 @@ class WebSocketPiClient implements PiClientBase {
   Timer? _pingTimer;
 
   int _reconnectAttempts = 0;
-  static const int _maxReconnectAttempts = 5;
+  static const int _maxReconnectAttempts = 10;
 
   /// WS-Port (FastAPI läuft auf 8000)
   final int wsPort;
@@ -31,6 +34,25 @@ class WebSocketPiClient implements PiClientBase {
   void setRemoteNavigation(bool value) {
     _isRemoteNavigation = value;
   }
+
+  /// Aktuelle Route tracken um doppelte Navigationen zu vermeiden
+  String _currentRoute = '';
+
+  /// Flag ob gerade ein State-Restore laeuft (Reconnect)
+  /// Waehrend State-Restore soll kein Roster gesendet werden
+  bool _isStateRestore = false;
+
+  bool get isStateRestore => _isStateRestore;
+
+  /// FIX: Zaehler fuer erwartete player_updates bei State-Restore
+  /// Wird auf Anzahl Spieler gesetzt, bei jedem player_update decrementiert
+  int _stateRestoreRemaining = 0;
+
+  /// FIX: Safety-Timer fuer State-Restore (falls player_updates nicht kommen)
+  Timer? _stateRestoreSafetyTimer;
+
+  /// FIX: Debounce-Timer fuer Reconnects - verhindert Reconnect-Sturm
+  bool _isReconnecting = false;
 
   WebSocketPiClient({
     this.wsPort = 8000,
@@ -59,6 +81,9 @@ class WebSocketPiClient implements PiClientBase {
   GameOverCallback? onGameOver;
 
   ScreenSyncCallback? onScreenSync;
+
+  /// Callback fuer LED-Status
+  LightingStatusCallback? onLightingStatus;
 
   @override
   bool get isConnected =>
@@ -95,6 +120,7 @@ class WebSocketPiClient implements PiClientBase {
 
       _socket!.onOpen.listen((_) {
         _reconnectAttempts = 0;
+        _isReconnecting = false;
         onConnectionStatusChange?.call(true);
         print('[WS] Verbunden!');
         _startPingTimer();
@@ -109,7 +135,9 @@ class WebSocketPiClient implements PiClientBase {
         _handleError(event);
       });
 
-      _socket!.onClose.listen((_) {
+      _socket!.onClose.listen((html.CloseEvent event) {
+        // FIX: Close-Code loggen fuer Debugging
+        print('[WS] Verbindung geschlossen - Code: ${event.code}, Reason: ${event.reason}');
         _handleDisconnect();
       });
     } catch (e) {
@@ -122,46 +150,64 @@ class WebSocketPiClient implements PiClientBase {
   Future<void> dispose() async {
     _reconnectTimer?.cancel();
     _pingTimer?.cancel();
+    _stateRestoreSafetyTimer?.cancel();
 
     try {
       _socket?.close();
     } catch (_) {}
 
     _socket = null;
+    _isReconnecting = false;
+    _isStateRestore = false;
+    _stateRestoreRemaining = 0;
     onConnectionStatusChange?.call(false);
   }
 
   void _handleError(dynamic error) {
-    onConnectionStatusChange?.call(false);
-    _attemptReconnect();
+    // FIX: Nicht sofort reconnecten wenn bereits einer laeuft
+    if (!_isReconnecting) {
+      onConnectionStatusChange?.call(false);
+      _attemptReconnect();
+    }
   }
 
   void _handleDisconnect() {
+    _pingTimer?.cancel();
     _socket = null;
-    onConnectionStatusChange?.call(false);
-    _attemptReconnect();
+
+    // FIX: Nicht sofort reconnecten wenn bereits einer laeuft
+    if (!_isReconnecting) {
+      onConnectionStatusChange?.call(false);
+      _attemptReconnect();
+    }
   }
 
   void _attemptReconnect() {
     if (_reconnectAttempts >= _maxReconnectAttempts) {
       print('[WS] Max Reconnects erreicht');
+      _isReconnecting = false;
       return;
     }
+
+    if (_isReconnecting) return;
+    _isReconnecting = true;
 
     _reconnectTimer?.cancel();
     _reconnectAttempts++;
 
     final delay = Duration(seconds: _reconnectAttempts * 2);
-    print('[WS] Reconnect in ${delay.inSeconds}s');
+    print('[WS] Reconnect in ${delay.inSeconds}s (Versuch $_reconnectAttempts/$_maxReconnectAttempts)');
 
     _reconnectTimer = Timer(delay, () {
+      _isReconnecting = false;
       connect();
     });
   }
 
   void _startPingTimer() {
     _pingTimer?.cancel();
-    _pingTimer = Timer.periodic(const Duration(seconds: 30), (timer) {
+    // Ping alle 10s - verhindert Server-Timeout
+    _pingTimer = Timer.periodic(const Duration(seconds: 10), (timer) {
       if (_socket == null || !isConnected) {
         timer.cancel();
         return;
@@ -175,22 +221,74 @@ class WebSocketPiClient implements PiClientBase {
         _socket!.send(ping);
       } catch (e) {
         print('[WS] Ping fehlgeschlagen: $e');
+        timer.cancel();
+        _handleDisconnect();
       }
     });
+  }
+
+  // -------------------------
+  // State-Restore Helpers
+  // -------------------------
+
+  /// FIX: Startet State-Restore mit event-basiertem Ende statt Timer
+  void _startStateRestore(int expectedUpdates) {
+    _isStateRestore = true;
+    _stateRestoreRemaining = expectedUpdates;
+
+    // Safety-Timer: Falls player_updates nie kommen, nach 5s aufgeben
+    _stateRestoreSafetyTimer?.cancel();
+    _stateRestoreSafetyTimer = Timer(const Duration(seconds: 5), () {
+      if (_isStateRestore) {
+        _isStateRestore = false;
+        _stateRestoreRemaining = 0;
+        print('[WS] State-Restore Timeout (Safety) - Flag zurueckgesetzt');
+      }
+    });
+
+    print('[WS] State-Restore gestartet (erwarte $expectedUpdates player_updates)');
+  }
+
+  /// FIX: Wird bei jedem player_update aufgerufen waehrend State-Restore
+  void _onStateRestoreUpdate() {
+    if (!_isStateRestore) return;
+
+    _stateRestoreRemaining--;
+    if (_stateRestoreRemaining <= 0) {
+      _isStateRestore = false;
+      _stateRestoreRemaining = 0;
+      _stateRestoreSafetyTimer?.cancel();
+      print('[WS] State-Restore abgeschlossen (alle player_updates empfangen)');
+    }
   }
 
   // -------------------------
   // Send helpers
   // -------------------------
   void _sendJson(Map<String, dynamic> obj) {
-    if (_socket == null || !isConnected) return;
-    _socket!.send(jsonEncode(obj));
+    if (_socket == null || !isConnected) {
+      print('[WS] Kann nicht senden - nicht verbunden');
+      return;
+    }
+    try {
+      _socket!.send(jsonEncode(obj));
+    } catch (e) {
+      print('[WS] Send fehlgeschlagen: $e');
+    }
   }
 
   /// Navigation senden - wird vom SyncNavigatorObserver aufgerufen
   Future<void> sendNavigate(String route, [Map<String, dynamic>? args]) async {
     // Nicht senden wenn Navigation vom Server kam
     if (_isRemoteNavigation) return;
+
+    // Nicht senden waehrend State-Restore (Reconnect)
+    if (_isStateRestore) {
+      print('[WS] Navigate unterdrueckt (State-Restore): $route');
+      return;
+    }
+
+    _currentRoute = route;
 
     _sendJson({
       'type': 'navigate',
@@ -209,6 +307,13 @@ class WebSocketPiClient implements PiClientBase {
         int? bestOfSets,
         int? legsPerSet,
       }) async {
+    // Waehrend State-Restore kein Roster senden
+    // Der Server sendet uns den aktuellen Spielstand per player_update
+    if (_isStateRestore) {
+      print('[WS] Roster unterdrueckt (State-Restore, Spiel laeuft bereits)');
+      return;
+    }
+
     _sendJson({
       'type': 'roster',
       'players': roster,
@@ -283,6 +388,16 @@ class WebSocketPiClient implements PiClientBase {
     });
   }
 
+  /// LED-Beleuchtung an/aus senden
+  Future<void> sendLighting(bool enabled) async {
+    _sendJson({
+      'type': 'lighting',
+      'enabled': enabled,
+      'timestamp': DateTime.now().toIso8601String(),
+    });
+    print('[WS] Licht: ${enabled ? "AN" : "AUS"}');
+  }
+
   // -------------------------
   // Incoming messages
   // -------------------------
@@ -316,6 +431,9 @@ class WebSocketPiClient implements PiClientBase {
         case 'roster':
           _handleRoster(json);
           break;
+        case 'lighting_status':
+          _handleLightingStatus(json);
+          break;
         case 'pong':
         // ok
           break;
@@ -331,20 +449,68 @@ class WebSocketPiClient implements PiClientBase {
     try {
       final route = json['route'] as String;
       final argsRaw = json['args'];
+      final isStateRestore = json['is_state_restore'] as bool? ?? false;
+
+      // LED-Status aus screen_sync lesen (falls vorhanden)
+      final ledOn = json['led_on'] as bool?;
+      if (ledOn != null) {
+        onLightingStatus?.call(ledOn);
+      }
 
       Map<String, dynamic>? args;
       if (argsRaw != null && argsRaw is Map) {
         args = Map<String, dynamic>.from(argsRaw);
       }
 
+      // ============================================================
+      // Route-Check IMMER durchfuehren - auch bei State-Restore!
+      // Das war die Hauptursache fuer den Reconnect-Loop:
+      // Bei jedem Reconnect kam screen_sync mit is_state_restore=true,
+      // der alte Code hat den Route-Check uebersprungen und IMMER
+      // navigiert -> Screen rebuild -> Zucken -> Disconnect -> Loop
+      // ============================================================
+      if (route == _currentRoute) {
+        print('[WS] Screen sync ignoriert (bereits auf $route)');
+
+        // FIX: Bei State-Restore: Event-basiert statt Timer-basiert
+        // Berechne Anzahl erwarteter player_updates aus den args
+        if (isStateRestore) {
+          int expectedUpdates = 0;
+          if (args != null && args['players'] != null) {
+            final players = args['players'];
+            if (players is List) {
+              expectedUpdates = players.length;
+            }
+          }
+          // Mindestens 1 erwarten, max 10 (Sicherheit)
+          if (expectedUpdates <= 0) expectedUpdates = 2;
+          _startStateRestore(expectedUpdates);
+        }
+        return;
+      }
+
+      // FIX: State-Restore Flag event-basiert setzen
+      if (isStateRestore) {
+        int expectedUpdates = 0;
+        if (args != null && args['players'] != null) {
+          final players = args['players'];
+          if (players is List) {
+            expectedUpdates = players.length;
+          }
+        }
+        if (expectedUpdates <= 0) expectedUpdates = 2;
+        _startStateRestore(expectedUpdates);
+      }
+
       // Flag setzen damit der Observer nicht wieder sendet
       _isRemoteNavigation = true;
 
+      _currentRoute = route;
       onScreenSync?.call(route, args);
-      print('[WS] Screen sync: $route');
+      print('[WS] Screen sync: $route${isStateRestore ? ' (restore)' : ''}');
 
-      // Flag nach kurzer Verzögerung zurücksetzen
-      Future.delayed(const Duration(milliseconds: 100), () {
+      // Remote-Navigation Flag nach kurzer Verzoegerung zuruecksetzen
+      Future.delayed(const Duration(milliseconds: 500), () {
         _isRemoteNavigation = false;
       });
     } catch (e) {
@@ -359,6 +525,11 @@ class WebSocketPiClient implements PiClientBase {
 
   void _handlePlayerUpdate(Map<String, dynamic> json) {
     try {
+      // FIX: State-Restore Fortschritt tracken
+      if (_isStateRestore) {
+        _onStateRestoreUpdate();
+      }
+
       final playerId = json['playerId'] as String;
       final score = json['score'] as int;
       final sum = json['sum'] as int;
@@ -436,5 +607,21 @@ class WebSocketPiClient implements PiClientBase {
     } catch (e) {
       print('[WS] NextPlayerAuto Fehler: $e');
     }
+  }
+
+  /// LED-Status vom Server empfangen
+  void _handleLightingStatus(Map<String, dynamic> json) {
+    try {
+      final enabled = json['enabled'] as bool? ?? false;
+      onLightingStatus?.call(enabled);
+      print('[WS] Licht-Status vom Server: ${enabled ? "AN" : "AUS"}');
+    } catch (e) {
+      print('[WS] LightingStatus Fehler: $e');
+    }
+  }
+
+  /// Aktuelle Route setzen (z.B. beim App-Start)
+  void updateCurrentRoute(String route) {
+    _currentRoute = route;
   }
 }

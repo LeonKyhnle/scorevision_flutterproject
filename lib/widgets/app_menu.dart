@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../services/settings_service.dart';
+import '../main.dart' show globalWsClient;
 
 /// Zentrales App-Menü als BottomSheet
 /// Verwendung: AppMenu.show(context, currentRoute: '/players');
@@ -47,7 +48,7 @@ class _AppMenuSheetState extends State<_AppMenuSheet> {
     final primary = Theme.of(context).colorScheme.primary;
     final secondary = Theme.of(context).colorScheme.secondary;
 
-    // Farben für die Icons
+    // Farben fuer die Icons
     const homeColor = Color(0xFF6366F1);      // Primary/Indigo
     const gameColor = Color(0xFF10B981);      // Secondary/Green
     const newGameColor = Color(0xFFF59E0B);   // Accent/Orange
@@ -431,7 +432,25 @@ class _SettingsPanel extends StatefulWidget {
 }
 
 class _SettingsPanelState extends State<_SettingsPanel> {
-  bool _isLightOn = false;  // Später vom Backend/WebSocket synchronisieren
+  bool _isLightOn = false;
+
+  @override
+  void initState() {
+    super.initState();
+    // LED-Status Callback registrieren
+    globalWsClient?.onLightingStatus = (enabled) {
+      if (mounted) {
+        setState(() => _isLightOn = enabled);
+      }
+    };
+  }
+
+  @override
+  void dispose() {
+    // Callback aufraeumen damit kein setState auf disposed Widget kommt
+    globalWsClient?.onLightingStatus = null;
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -439,7 +458,7 @@ class _SettingsPanelState extends State<_SettingsPanel> {
     final primary = Theme.of(context).colorScheme.primary;
     final secondary = Theme.of(context).colorScheme.secondary;
     final isGerman = widget.settings.language == 'de';
-    const lightColor = Color(0xFFFBBF24);  // Yellow/Amber für Licht
+    const lightColor = Color(0xFFFBBF24);  // Yellow/Amber fuer Licht
 
     return Container(
       padding: const EdgeInsets.all(16),
@@ -502,8 +521,7 @@ class _SettingsPanelState extends State<_SettingsPanel> {
                 value: _isLightOn,
                 onChanged: (value) {
                   setState(() => _isLightOn = value);
-                  // TODO: WebSocket-Befehl senden
-                  // websocket.send({'command': 'light', 'state': value});
+                  globalWsClient?.sendLighting(value);
                 },
                 activeColor: lightColor,
               ),

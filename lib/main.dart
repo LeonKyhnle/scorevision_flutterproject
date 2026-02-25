@@ -47,8 +47,8 @@ class MyApp extends StatefulWidget {
   // useFake = false + useSimulation = true:  WebSocket + simulierte Würfe (HybridPiClient)
   // useFake = false + useSimulation = false: Echter Pi-Modus (WebSocketPiClient)
   //
-  static const bool useFake = true;           // Lokal ohne WebSocket
-  static const bool useSimulation = true;      // Simulierte Würfe (nur wenn useFake = false)
+  static const bool useFake = false;          // WebSocket aktiv
+  static const bool useSimulation = false;     // Echter Pi-Modus
 
   @override
   State<MyApp> createState() => _MyAppState();
