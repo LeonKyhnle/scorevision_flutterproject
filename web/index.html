@@ -5,20 +5,102 @@
     <meta charset="UTF-8">
     <meta content="IE=Edge" http-equiv="X-UA-Compatible">
     <meta name="description" content="An app to play darts and keep track of scores">
-    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black">
     <meta name="apple-mobile-web-app-title" content="ScoreVision">
     <link rel="apple-touch-icon" href="icons/Icon-192.png">
     <link rel="icon" type="image/png" href="favicon.png"/>
     <title>ScoreVision</title>
     <link rel="manifest" href="manifest.json">
+
+    <script>
+        // ============================================================
+        // OFFLINE-KONFIGURATION - MUSS VOR flutter_bootstrap.js SEIN!
+        // ============================================================
+
+        // Flutter Web Renderer & CanvasKit lokal
+        window.flutterConfiguration = {
+            canvasKitBaseUrl: "canvaskit/",
+            useLocalCanvasKit: true
+        };
+
+        // ============================================================
+        // ALLE EXTERNEN REQUESTS BLOCKIEREN
+        // Flutter/CanvasKit versucht diverse Ressourcen extern zu laden.
+        // Offline haengen diese Requests bis zum Browser-Timeout.
+        //
+        // Loesung: NUR Requests zum eigenen Server (Pi) durchlassen,
+        // alles andere sofort mit 404 abbrechen.
+        // ============================================================
+
+        (function() {
+            // Nur Requests zum eigenen Server durchlassen, ALLES externe blockieren
+            var ownHost = window.location.host; // z.B. "192.168.1.50:8000"
+
+            function isExternal(url) {
+                if (typeof url !== 'string') return false;
+                // Relative URLs sind ok
+                if (url.startsWith('/') || url.startsWith('./') || url.startsWith('../')) return false;
+                // Blob/Data URLs sind ok
+                if (url.startsWith('blob:') || url.startsWith('data:')) return false;
+                // Prüfen ob URL zum eigenen Host geht
+                try {
+                    var parsed = new URL(url, window.location.origin);
+                    return parsed.host !== ownHost;
+                } catch(e) {
+                    return false;
+                }
+            }
+
+            // fetch() abfangen
+            var origFetch = window.fetch;
+            window.fetch = function(url, options) {
+                var checkUrl = typeof url === 'string' ? url : (url && url.url) || '';
+                if (isExternal(checkUrl)) {
+                    console.log('[OFFLINE] Externer Request blockiert:', checkUrl);
+                    return Promise.resolve(new Response('', { status: 404, statusText: 'Blocked offline' }));
+                }
+                return origFetch.call(this, url, options);
+            };
+
+            // XMLHttpRequest abfangen
+            var origOpen = XMLHttpRequest.prototype.open;
+            XMLHttpRequest.prototype.open = function(method, url) {
+                if (isExternal(url)) {
+                    console.log('[OFFLINE] XHR externer Request blockiert:', url);
+                    this._blocked = true;
+                }
+                return origOpen.apply(this, arguments);
+            };
+
+            var origSend = XMLHttpRequest.prototype.send;
+            XMLHttpRequest.prototype.send = function() {
+                if (this._blocked) {
+                    Object.defineProperty(this, 'status', { value: 404 });
+                    Object.defineProperty(this, 'readyState', { value: 4 });
+                    if (this.onloadend) this.onloadend();
+                    if (this.onload) this.onload();
+                    return;
+                }
+                return origSend.apply(this, arguments);
+            };
+
+            console.log('[OFFLINE] Externer-Request-Blocker aktiv (nur ' + ownHost + ' erlaubt)');
+        })();
+
+        // Service Worker registrieren
+        if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
+            window.addEventListener('load', function() {
+                navigator.serviceWorker.register('flutter_service_worker.js?v=3731627399').catch(function(err) {
+                    console.log('[SW] Registration failed:', err);
+                });
+            });
+        }
+    </script>
 </head>
 <body>
-<script>
-    window.flutterConfiguration = {
-      renderer: "html"
-    };
-</script>
-<script src="flutter_bootstrap.js" async></script>
+<script src="flutter.js" defer></script>
+<script src="flutter_bootstrap.js" defer></script>
 </body>
 </html>

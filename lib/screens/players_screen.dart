@@ -456,6 +456,7 @@ class _PlayersScreenState extends State<PlayersScreen> {
       });
 
       if (!mounted) return;
+      print('[PlayersScreen] Starting Best of 9 game, gameMode: bestof9');
       Navigator.of(context).pushNamed('/game', arguments: {
         'settings': settings,
         'players': players,
@@ -861,7 +862,7 @@ class _PlayersScreenState extends State<PlayersScreen> {
                 _shanghaiTile(
                   icon: Icons.repeat_rounded,
                   title: '20 Runden',
-                  subtitle: 'Runde 1 → Zahl 1, Runde 2 → Zahl 2, ...',
+                  subtitle: 'In Runde 1 zählt die 1, in Runde 2 die 2, ...',
                   color: shanghaiColor1,
                   bgColor: bgColor,
                   textDark: textDark,
@@ -873,7 +874,7 @@ class _PlayersScreenState extends State<PlayersScreen> {
                 // Punkte
                 _shanghaiTile(
                   icon: Icons.calculate_rounded,
-                  title: 'S ×1  ·  D ×2  ·  T ×3',
+                  title: 'S x1  ·  D x2  ·  T x3',
                   subtitle: 'Multipliziert mit der Rundenzahl',
                   color: const Color(0xFF3B82F6),
                   bgColor: bgColor,
@@ -1695,3 +1696,4 @@ class _MobileCardPagerState extends State<_MobileCardPager> {
     );
   }
 }
+

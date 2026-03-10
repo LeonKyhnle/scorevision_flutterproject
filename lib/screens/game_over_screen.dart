@@ -230,7 +230,7 @@ class _GameOverScreenState extends State<GameOverScreen> with SingleTickerProvid
     final headerSubtitle = hasShanghaiWin
         ? 'Sofortsieg durch Shanghai'
         : isRound
-        ? '${_modeLabel(gameMode)} · $roundsPlayed Runden gespielt'
+        ? '${_modeLabel(gameMode)} - $roundsPlayed Runden gespielt'
         : 'Herzlichen Glückwunsch';
 
     return Scaffold(
@@ -444,7 +444,7 @@ class _GameOverScreenState extends State<GameOverScreen> with SingleTickerProvid
           ),
         ),
         SizedBox(width: gap),
-        // Neues Spiel Button – Mode-Farben
+        // Neues Spiel Button
         Expanded(
           flex: 2,
           child: Container(
@@ -593,9 +593,20 @@ class _WinnerCard extends StatelessWidget {
                         borderRadius: BorderRadius.circular(20),
                         boxShadow: [BoxShadow(color: accentColor.withOpacity(0.4), blurRadius: 8, offset: const Offset(0, 2))],
                       ),
-                      child: Text(
-                        isShanghaiWinner ? '✨ Shanghai!' : '🏆 1. Platz',
-                        style: TextStyle(color: Colors.white, fontSize: nameSize * 0.45, fontWeight: FontWeight.w800),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            isShanghaiWinner ? Icons.temple_hindu_rounded : Icons.emoji_events_rounded,
+                            color: Colors.white,
+                            size: nameSize * 0.5,
+                          ),
+                          SizedBox(width: nameSize * 0.15),
+                          Text(
+                            isShanghaiWinner ? 'Shanghai!' : '1. Platz',
+                            style: TextStyle(color: Colors.white, fontSize: nameSize * 0.45, fontWeight: FontWeight.w800),
+                          ),
+                        ],
                       ),
                     ),
                     SizedBox(height: pad * 0.3),
@@ -608,7 +619,7 @@ class _WinnerCard extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                     ),
                     SizedBox(height: pad * 0.4),
-                    // Score display – MODE-SPECIFIC
+                    // Score display - MODE-SPECIFIC
                     if (_isRound) ...[
                       // Round modes: Total points prominently
                       Container(
@@ -765,7 +776,7 @@ class _StatsBar extends StatelessWidget {
   }
 
   String _formatTop3() {
-    if (top3Throws.isEmpty) return '—';
+    if (top3Throws.isEmpty) return '--';
     return top3Throws.take(3).map((v) => _formatDart(v)).join(', ');
   }
 

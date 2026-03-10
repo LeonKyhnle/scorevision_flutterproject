@@ -1,11 +1,14 @@
 import 'package:flutter/material.dart';
 
 class AppThemes {
+  static const String _fontFamily = 'Roboto';
+
   // Light Theme
   static ThemeData get lightTheme {
     return ThemeData(
       useMaterial3: true,
       brightness: Brightness.light,
+      fontFamily: _fontFamily,
       scaffoldBackgroundColor: const Color(0xFFF5F7FA),
 
       colorScheme: ColorScheme.light(
@@ -27,6 +30,7 @@ class AppThemes {
         elevation: 0,
         iconTheme: IconThemeData(color: Color(0xFF1F2937)),
         titleTextStyle: TextStyle(
+          fontFamily: _fontFamily,
           color: Color(0xFF1F2937),
           fontSize: 26,
           fontWeight: FontWeight.w800,
@@ -50,6 +54,10 @@ class AppThemes {
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(12),
           ),
+          textStyle: const TextStyle(
+            fontFamily: _fontFamily,
+            fontWeight: FontWeight.w700,
+          ),
         ),
       ),
     );
@@ -60,6 +68,7 @@ class AppThemes {
     return ThemeData(
       useMaterial3: true,
       brightness: Brightness.dark,
+      fontFamily: _fontFamily,
       scaffoldBackgroundColor: const Color(0xD30F172A),
 
       colorScheme: ColorScheme.dark(
@@ -81,6 +90,7 @@ class AppThemes {
         elevation: 0,
         iconTheme: IconThemeData(color: Color(0xFFF1F5F9)),
         titleTextStyle: TextStyle(
+          fontFamily: _fontFamily,
           color: Color(0xFFF1F5F9),
           fontSize: 26,
           fontWeight: FontWeight.w800,
@@ -103,6 +113,10 @@ class AppThemes {
           padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(12),
+          ),
+          textStyle: const TextStyle(
+            fontFamily: _fontFamily,
+            fontWeight: FontWeight.w700,
           ),
         ),
       ),

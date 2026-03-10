@@ -533,9 +533,10 @@ class _SettingsPanelState extends State<_SettingsPanel> {
           // Language Toggle
           Row(
             children: [
-              Text(
-                widget.settings.language == 'de' ? '🇩🇪' : '🇬🇧',
-                style: const TextStyle(fontSize: 22),
+              Icon(
+                Icons.g_translate,
+                color: secondary,
+                size: 22,
               ),
               const SizedBox(width: 12),
               Expanded(

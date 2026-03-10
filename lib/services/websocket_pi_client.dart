@@ -16,6 +16,9 @@ class WebSocketPiClient implements PiClientBase {
   Timer? _reconnectTimer;
   Timer? _pingTimer;
 
+  /// FIX: Letzten Pong-Zeitpunkt tracken fuer Verbindungs-Watchdog
+  DateTime _lastPong = DateTime.now();
+
   int _reconnectAttempts = 0;
   static const int _maxReconnectAttempts = 10;
 
@@ -37,6 +40,9 @@ class WebSocketPiClient implements PiClientBase {
 
   /// Aktuelle Route tracken um doppelte Navigationen zu vermeiden
   String _currentRoute = '';
+
+  /// Letzter per screen_sync übertragener Spielmodus (kleingeschrieben)
+  String? _lastScreenSyncGameMode;
 
   /// Flag ob gerade ein State-Restore laeuft (Reconnect)
   /// Waehrend State-Restore soll kein Roster gesendet werden
@@ -121,6 +127,7 @@ class WebSocketPiClient implements PiClientBase {
       _socket!.onOpen.listen((_) {
         _reconnectAttempts = 0;
         _isReconnecting = false;
+        _lastPong = DateTime.now();
         onConnectionStatusChange?.call(true);
         print('[WS] Verbunden!');
         _startPingTimer();
@@ -206,10 +213,24 @@ class WebSocketPiClient implements PiClientBase {
 
   void _startPingTimer() {
     _pingTimer?.cancel();
-    // Ping alle 10s - verhindert Server-Timeout
+    _lastPong = DateTime.now();
+
+    // Ping alle 10s - Server antwortet mit pong
     _pingTimer = Timer.periodic(const Duration(seconds: 10), (timer) {
       if (_socket == null || !isConnected) {
         timer.cancel();
+        return;
+      }
+
+      // FIX: Kein Pong seit 25s? -> Verbindung ist tot
+      final sincePong = DateTime.now().difference(_lastPong).inSeconds;
+      if (sincePong > 25) {
+        print('[WS] Pong-Timeout (${sincePong}s) - Verbindung tot, Reconnect');
+        timer.cancel();
+        try {
+          _socket?.close();
+        } catch (_) {}
+        _handleDisconnect();
         return;
       }
 
@@ -435,7 +456,7 @@ class WebSocketPiClient implements PiClientBase {
           _handleLightingStatus(json);
           break;
         case 'pong':
-        // ok
+          _lastPong = DateTime.now();
           break;
         default:
           print('[WS] Unbekannt: $type');
@@ -462,31 +483,53 @@ class WebSocketPiClient implements PiClientBase {
         args = Map<String, dynamic>.from(argsRaw);
       }
 
-      // ============================================================
-      // Route-Check IMMER durchfuehren - auch bei State-Restore!
-      // Das war die Hauptursache fuer den Reconnect-Loop:
-      // Bei jedem Reconnect kam screen_sync mit is_state_restore=true,
-      // der alte Code hat den Route-Check uebersprungen und IMMER
-      // navigiert -> Screen rebuild -> Zucken -> Disconnect -> Loop
-      // ============================================================
-      if (route == _currentRoute) {
-        print('[WS] Screen sync ignoriert (bereits auf $route)');
+      // Versuche eingehenden gameMode heuristisch zu bestimmen (falls vorhanden)
+      String? incomingGameMode;
+      try {
+        if (args != null) {
+          incomingGameMode = (args['gameMode'] as String?)?.toLowerCase();
+          final settingsMap = args['settings'] is Map ? Map<String, dynamic>.from(args['settings']) : null;
+          incomingGameMode ??= settingsMap?['gameMode']?.toString()?.toLowerCase();
 
-        // FIX: Bei State-Restore: Event-basiert statt Timer-basiert
-        // Berechne Anzahl erwarteter player_updates aus den args
-        if (isStateRestore) {
-          int expectedUpdates = 0;
-          if (args != null && args['players'] != null) {
-            final players = args['players'];
-            if (players is List) {
-              expectedUpdates = players.length;
+          if (incomingGameMode == null && settingsMap != null) {
+            final checkout = (settingsMap['checkout'] as String?)?.toLowerCase() ?? '';
+            final startingScore = (settingsMap['startingScore'] as int?) ?? (settingsMap['points'] as int?) ?? 501;
+            if (checkout.contains('best of 9') || checkout.contains('bestof9') || checkout.contains('best of')) {
+              incomingGameMode = 'bestof9';
+            } else if (checkout.contains('shanghai') || startingScore == 0) {
+              if (checkout.contains('shanghai')) incomingGameMode = 'shanghai';
+              else {
+                final rounds = (settingsMap['rounds'] as int?) ?? 0;
+                if (rounds == 9) incomingGameMode = 'bestof9';
+                else if (startingScore == 0) incomingGameMode = 'shanghai';
+              }
+            } else {
+              incomingGameMode = 'x01';
             }
           }
-          // Mindestens 1 erwarten, max 10 (Sicherheit)
-          if (expectedUpdates <= 0) expectedUpdates = 2;
-          _startStateRestore(expectedUpdates);
         }
-        return;
+      } catch (_) {
+        incomingGameMode = null;
+      }
+
+      // ============================================================
+      // Route-Check IMMER durchfuehren - auch bei State-Restore!
+      // ============================================================
+      if (route == _currentRoute) {
+        if (incomingGameMode != null && _lastScreenSyncGameMode != null && incomingGameMode == _lastScreenSyncGameMode) {
+          print('[WS] Screen sync ignoriert (bereits auf $route, Modus: $incomingGameMode)');
+          if (isStateRestore) {
+            int expectedUpdates = 0;
+            if (args != null && args['players'] != null) {
+              final players = args['players'];
+              if (players is List) expectedUpdates = players.length;
+            }
+            if (expectedUpdates <= 0) expectedUpdates = 2;
+            _startStateRestore(expectedUpdates);
+          }
+          return;
+        }
+        print('[WS] Screen sync: gleiche Route $route, aber Modus-Wechsel erkannt (incoming: $incomingGameMode, last: $_lastScreenSyncGameMode) — Sync wird erzwungen');
       }
 
       // FIX: State-Restore Flag event-basiert setzen
@@ -502,12 +545,29 @@ class WebSocketPiClient implements PiClientBase {
         _startStateRestore(expectedUpdates);
       }
 
+      // ============================================================
+      // FIX: Erkannten gameMode in args injizieren damit main.dart
+      // den Modus korrekt empfaengt (vorher ging er verloren!)
+      // ============================================================
+      if (incomingGameMode != null) {
+        args ??= {};
+        args['gameMode'] = incomingGameMode;
+        // Auch in settings reinschreiben falls vorhanden
+        if (args['settings'] is Map) {
+          final settingsMap = Map<String, dynamic>.from(args['settings'] as Map);
+          settingsMap['gameMode'] = incomingGameMode;
+          args['settings'] = settingsMap;
+        }
+      }
+
       // Flag setzen damit der Observer nicht wieder sendet
       _isRemoteNavigation = true;
 
       _currentRoute = route;
+      // Speichere den übertagenen Modus
+      if (incomingGameMode != null) _lastScreenSyncGameMode = incomingGameMode;
       onScreenSync?.call(route, args);
-      print('[WS] Screen sync: $route${isStateRestore ? ' (restore)' : ''}');
+      print('[WS] Screen sync: $route (gameMode: $incomingGameMode)${isStateRestore ? ' (restore)' : ''}');
 
       // Remote-Navigation Flag nach kurzer Verzoegerung zuruecksetzen
       Future.delayed(const Duration(milliseconds: 500), () {

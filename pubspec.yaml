@@ -59,10 +59,12 @@ flutter:
   # included with your application, so that you can use the icons in
   # the material Icons class.
   uses-material-design: true
-  # Dein Logo-Asset:
+  # Assets
   assets:
-    - assets/images/logo.png
-  #Schriftarten
+    - assets/
+    - assets/images/
+    - assets/fonts/
+  # Fonts
   fonts:
     - family: Roboto
       fonts:
