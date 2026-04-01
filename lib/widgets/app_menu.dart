@@ -41,12 +41,10 @@ class _AppMenuSheetState extends State<_AppMenuSheet> {
   @override
   Widget build(BuildContext context) {
     final settings = Provider.of<SettingsService>(context);
-    final isGerman = settings.language == 'de';
 
     final cardBg = Theme.of(context).colorScheme.surface;
     final textColor = Theme.of(context).colorScheme.onSurface;
     final primary = Theme.of(context).colorScheme.primary;
-    final secondary = Theme.of(context).colorScheme.secondary;
 
     // Farben fuer die Icons
     const homeColor = Color(0xFF6366F1);      // Primary/Indigo
@@ -104,7 +102,7 @@ class _AppMenuSheetState extends State<_AppMenuSheet> {
                 ),
                 const SizedBox(width: 14),
                 Text(
-                  isGerman ? 'Menü' : 'Menu',
+                  'Menü',
                   style: TextStyle(
                     fontSize: 22,
                     fontWeight: FontWeight.bold,
@@ -137,7 +135,7 @@ class _AppMenuSheetState extends State<_AppMenuSheet> {
                   icon: Icons.home_rounded,
                   color: homeColor,
                   title: 'Start',
-                  subtitle: isGerman ? 'Zur Startseite' : 'Go to home',
+                  subtitle: 'Zur Startseite',
                   isActive: isStartScreen,
                   onTap: () => _navigate(context, '/start'),
                 ),
@@ -147,8 +145,8 @@ class _AppMenuSheetState extends State<_AppMenuSheet> {
                   _MenuItem(
                     icon: Icons.sports_esports_rounded,
                     color: gameColor,
-                    title: isGerman ? 'Aktuelles Spiel' : 'Current Game',
-                    subtitle: isGerman ? 'Aktueller Bildschirm' : 'Current screen',
+                    title: 'Aktuelles Spiel',
+                    subtitle: 'Aktueller Bildschirm',
                     isActive: true,
                     onTap: () => Navigator.pop(context),
                   ),
@@ -157,10 +155,8 @@ class _AppMenuSheetState extends State<_AppMenuSheet> {
                 _MenuItem(
                   icon: Icons.play_arrow_rounded,
                   color: newGameColor,
-                  title: isGerman ? 'Neues Spiel' : 'New Game',
-                  subtitle: isGameScreen
-                      ? (isGerman ? 'Neues Spiel starten' : 'Start new game')
-                      : (isGerman ? 'Spiel konfigurieren' : 'Configure game'),
+                  title: 'Neues Spiel',
+                  subtitle: isGameScreen ? 'Neues Spiel starten' : 'Spiel konfigurieren',
                   isActive: isPlayersScreen,
                   onTap: () => _navigate(context, '/players'),
                 ),
@@ -169,8 +165,8 @@ class _AppMenuSheetState extends State<_AppMenuSheet> {
                 _MenuItem(
                   icon: Icons.insights_rounded,
                   color: statsColor,
-                  title: isGerman ? 'Statistiken' : 'Statistics',
-                  subtitle: isGerman ? 'Spielverlauf ansehen' : 'View game history',
+                  title: 'Statistiken',
+                  subtitle: 'Spielverlauf ansehen',
                   isActive: isStatsScreen,
                   onTap: () => _navigate(context, '/stats'),
                 ),
@@ -180,8 +176,8 @@ class _AppMenuSheetState extends State<_AppMenuSheet> {
                   _ExpandableMenuItem(
                     icon: Icons.settings_rounded,
                     color: settingsColor,
-                    title: isGerman ? 'Einstellungen' : 'Settings',
-                    subtitle: isGerman ? 'Design, Licht & Sprache' : 'Design, Light & Language',
+                    title: 'Einstellungen',
+                    subtitle: 'Design & Beleuchtung',
                     isExpanded: _showSettings,
                     onTap: () => setState(() => _showSettings = !_showSettings),
                     child: _SettingsPanel(settings: settings),
@@ -456,8 +452,6 @@ class _SettingsPanelState extends State<_SettingsPanel> {
   Widget build(BuildContext context) {
     final textColor = Theme.of(context).colorScheme.onSurface;
     final primary = Theme.of(context).colorScheme.primary;
-    final secondary = Theme.of(context).colorScheme.secondary;
-    final isGerman = widget.settings.language == 'de';
     const lightColor = Color(0xFFFBBF24);  // Yellow/Amber fuer Licht
 
     return Container(
@@ -480,7 +474,7 @@ class _SettingsPanelState extends State<_SettingsPanel> {
               const SizedBox(width: 12),
               Expanded(
                 child: Text(
-                  isGerman ? 'Dunkelmodus' : 'Dark Mode',
+                  'Dunkelmodus',
                   style: TextStyle(
                     fontSize: 15,
                     fontWeight: FontWeight.w500,
@@ -509,7 +503,7 @@ class _SettingsPanelState extends State<_SettingsPanel> {
               const SizedBox(width: 12),
               Expanded(
                 child: Text(
-                  isGerman ? 'Beleuchtung' : 'Lighting',
+                  'Beleuchtung',
                   style: TextStyle(
                     fontSize: 15,
                     fontWeight: FontWeight.w500,
@@ -527,100 +521,7 @@ class _SettingsPanelState extends State<_SettingsPanel> {
               ),
             ],
           ),
-
-          Divider(color: textColor.withOpacity(0.08), height: 24),
-
-          // Language Toggle
-          Row(
-            children: [
-              Icon(
-                Icons.g_translate,
-                color: secondary,
-                size: 22,
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Text(
-                  isGerman ? 'Sprache' : 'Language',
-                  style: TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w500,
-                    color: textColor,
-                  ),
-                ),
-              ),
-              _LanguageToggle(
-                language: widget.settings.language,
-                onToggle: () => widget.settings.toggleLanguage(),
-                color: secondary,
-              ),
-            ],
-          ),
         ],
-      ),
-    );
-  }
-}
-
-// ============ LANGUAGE TOGGLE ============
-class _LanguageToggle extends StatelessWidget {
-  final String language;
-  final VoidCallback onToggle;
-  final Color color;
-
-  const _LanguageToggle({
-    required this.language,
-    required this.onToggle,
-    required this.color,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onToggle,
-      child: Container(
-        decoration: BoxDecoration(
-          color: color.withOpacity(0.1),
-          borderRadius: BorderRadius.circular(8),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            _LanguageOption(label: 'DE', isSelected: language == 'de', color: color),
-            _LanguageOption(label: 'EN', isSelected: language == 'en', color: color),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _LanguageOption extends StatelessWidget {
-  final String label;
-  final bool isSelected;
-  final Color color;
-
-  const _LanguageOption({
-    required this.label,
-    required this.isSelected,
-    required this.color,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-      decoration: BoxDecoration(
-        color: isSelected ? color : Colors.transparent,
-        borderRadius: BorderRadius.circular(8),
-      ),
-      child: Text(
-        label,
-        style: TextStyle(
-          color: isSelected ? Colors.white : color,
-          fontWeight: FontWeight.bold,
-          fontSize: 14,
-        ),
       ),
     );
   }

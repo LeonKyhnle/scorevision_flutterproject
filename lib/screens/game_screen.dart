@@ -4,7 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/foundation.dart' show kIsWeb, defaultTargetPlatform, TargetPlatform;
 
 import '../models/player_stats.dart';
-import '../services/pi_client_base.dart';
+import '../services/websocket_pi_client.dart';
 import '../api/score_api.dart' show ScoreApi, todayISO;
 import '../widgets/app_menu.dart';  // NEU: Zentrales Menü
 import 'models.dart';
@@ -49,7 +49,7 @@ class GameScreen extends StatefulWidget {
   final GameSettings settings;
   final List<PlayerModel> players;
   final String? logoAsset;
-  final PiClientBase client;
+  final WebSocketPiClient client;
   final bool showDebugControls;
   final String gameMode; // 'x01', 'shanghai', 'bestof9'
 
@@ -76,7 +76,7 @@ class _GameScreenState extends State<GameScreen> {
   final Map<String, int> _legsWon = {};
 
   bool _finalized = false;
-  late final PiClientBase _pi;
+  late final WebSocketPiClient _pi;
   final FocusNode _focusNode = FocusNode();
 
   // FIX: Debounce für Updates
@@ -84,6 +84,12 @@ class _GameScreenState extends State<GameScreen> {
 
   // FIX: Bust-Dialog tracken, wird vom Server geschlossen (Spielerwechsel)
   bool _bustDialogOpen = false;
+
+  // Celebration-Queue: game_over aufschub bis Feier-Dialoge fertig
+  bool _celebrationActive = false;
+  List<Map<String, dynamic>>? _pendingGameOver;
+  // Set-Won wird aufgeschoben bis Leg-Feier fertig
+  Map<String, dynamic>? _pendingSetWon;
 
   // ========== RUNDEN-TRACKING (Shanghai / Best of 9) ==========
   int _currentRound = 1;
@@ -218,6 +224,12 @@ class _GameScreenState extends State<GameScreen> {
     _pi.onBust = (playerId) {
       if (!mounted) return;
       final playerName = _getPlayerName(playerId);
+      // Debounce zuruecksetzen damit der naechste player_update (Score-Reset)
+      // nicht verworfen wird
+      _lastUpdate = DateTime.fromMillisecondsSinceEpoch(0);
+      // setState erzwingt einen Frame-Rebuild, damit addPostFrameCallback
+      // zuverlaessig feuert — auch wenn player_update vom Debounce verworfen wurde
+      setState(() {});
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _showBustDialog(playerName);
       });
@@ -236,15 +248,25 @@ class _GameScreenState extends State<GameScreen> {
     _pi.onSetWon = (playerId, setsWon, setsNeeded) {
       if (!mounted) return;
       _setsWon[playerId] = setsWon;
-      // legsWon erst nach Bestätigung zurücksetzen!
       setState(() {});
+      final playerName = _getPlayerName(playerId);
+      // Aufschub wenn Leg-Feier noch aktiv
+      if (_celebrationActive) {
+        _pendingSetWon = {'playerId': playerId, 'playerName': playerName, 'setsWon': setsWon, 'setsNeeded': setsNeeded};
+        return;
+      }
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _showSetWonConfirmation(playerId, setsWon, setsNeeded);
+        if (mounted) _showSetWonCelebration(playerId, playerName, setsWon, setsNeeded);
       });
     };
 
     _pi.onGameOver = (results) {
       if (!mounted) return;
+      // Aufschub wenn Feier-Dialog noch aktiv
+      if (_celebrationActive) {
+        _pendingGameOver = results;
+        return;
+      }
       _finalizeGame(results);
     };
 
@@ -343,7 +365,13 @@ class _GameScreenState extends State<GameScreen> {
     ).then((_) {
       _bustDialogOpen = false;
     });
-    // Kein Delay - Dialog wird vom Server geschlossen (Spielerwechsel/Darts entfernt)
+
+    // Auto-Close nach 2 Sekunden
+    Future.delayed(const Duration(seconds: 2), () {
+      if (_bustDialogOpen && mounted && Navigator.of(context).canPop()) {
+        Navigator.of(context).pop();
+      }
+    });
   }
 
   // ========== LEG WON: Erst Bestätigung, dann 2s Feier ==========
@@ -352,7 +380,7 @@ class _GameScreenState extends State<GameScreen> {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
     final lastThrows = List<String>.from(_displayThrows[playerId] ?? ['--', '--', '--']);
-    final outerContext = context; // fuer Korrektur-Dialog nach Pop
+    final outerContext = context;
 
     showDialog(
       context: context,
@@ -452,6 +480,10 @@ class _GameScreenState extends State<GameScreen> {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
 
+    // Bestätigung SOFORT senden, nicht erst nach 2s Feier-Delay
+    _celebrationActive = true;
+    _pi.sendLegConfirmed(playerId);
+
     showDialog(
       context: context,
       barrierDismissible: false,
@@ -498,124 +530,26 @@ class _GameScreenState extends State<GameScreen> {
         ),
       ),
     );
-    Future.delayed(const Duration(seconds: 2), () async {
+    Future.delayed(const Duration(seconds: 2), () {
       if (mounted && Navigator.canPop(context)) {
         Navigator.of(context).pop();
-        // Jetzt erst Würfe löschen (nach Bestätigung)
         for (final p in widget.players) {
           _displayThrows[p.id] = ['--', '--', '--'];
         }
         setState(() {});
-        await _pi.sendLegConfirmed(playerId);
       }
+      // Aufgeschobene Events abarbeiten
+      _onCelebrationFinished();
     });
   }
 
-  // ========== SET WON: Erst Bestätigung, dann 2s Feier ==========
-  void _showSetWonConfirmation(String playerId, int setsWon, int setsNeeded) {
-    final playerName = _getPlayerName(playerId);
-    final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
-    final lastThrows = List<String>.from(_displayThrows[playerId] ?? ['--', '--', '--']);
-    final outerContext = context;
-
-    showDialog(
-      context: context,
-      barrierDismissible: false,
-      builder: (dialogCtx) => Dialog(
-        backgroundColor: theme.cardColor,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        child: Container(
-          constraints: const BoxConstraints(maxWidth: 320),
-          padding: const EdgeInsets.all(22),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                padding: const EdgeInsets.all(14),
-                decoration: BoxDecoration(color: Brand.accent.withOpacity(0.15), shape: BoxShape.circle),
-                child: Icon(Icons.check_circle_outline_rounded, size: 40, color: Brand.accent),
-              ),
-              const SizedBox(height: 14),
-              Text('Set gewonnen?', style: TextStyle(color: theme.colorScheme.onSurface, fontSize: 21, fontWeight: FontWeight.w900)),
-              const SizedBox(height: 4),
-              Text(playerName, style: TextStyle(color: Brand.primary, fontSize: 19, fontWeight: FontWeight.w800)),
-              const SizedBox(height: 14),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
-                decoration: BoxDecoration(
-                  color: isDark ? Colors.white.withOpacity(0.08) : const Color(0xFFF5F7FA),
-                  borderRadius: BorderRadius.circular(12),
-                  border: isDark ? Border.all(color: Colors.white.withOpacity(0.1), width: 1) : null,
-                ),
-                child: Column(
-                  children: [
-                    Text('Antippen zum Korrigieren', style: TextStyle(color: theme.colorScheme.onSurface.withOpacity(0.45), fontSize: 10, fontWeight: FontWeight.w600)),
-                    const SizedBox(height: 6),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: List.generate(3, (i) {
-                        final t = lastThrows[i];
-                        final isActive = t != '--';
-                        return GestureDetector(
-                          onTap: isActive ? () {
-                            Navigator.pop(dialogCtx, null);
-                            _showCorrectionDialog(outerContext, playerId, playerName, i, t, _pi, 1.0);
-                          } : null,
-                          child: Container(
-                            margin: const EdgeInsets.symmetric(horizontal: 3),
-                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                            decoration: BoxDecoration(
-                              color: isDark ? Colors.white.withOpacity(0.1) : Colors.white,
-                              borderRadius: BorderRadius.circular(8),
-                              border: Border.all(color: isActive ? Brand.accent.withOpacity(0.4) : Colors.grey.withOpacity(0.2), width: 1.5),
-                            ),
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Text(t, style: TextStyle(color: isActive ? theme.colorScheme.onSurface : theme.colorScheme.onSurface.withOpacity(0.3), fontSize: 15, fontWeight: FontWeight.w700)),
-                                if (isActive) Icon(Icons.edit_rounded, size: 10, color: Brand.accent.withOpacity(0.5)),
-                              ],
-                            ),
-                          ),
-                        );
-                      }),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 10),
-              Text('Stimmen die erkannten Würfe?', style: TextStyle(color: theme.colorScheme.onSurface.withOpacity(0.6), fontSize: 12, fontWeight: FontWeight.w500), textAlign: TextAlign.center),
-              const SizedBox(height: 16),
-              SizedBox(
-                width: double.infinity,
-                child: ElevatedButton.icon(
-                  onPressed: () => Navigator.pop(dialogCtx, true),
-                  icon: const Icon(Icons.check_rounded, size: 18),
-                  label: const Text('Bestätigen', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: Brand.accent,
-                    foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(vertical: 12),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                    elevation: 0,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    ).then((confirmed) async {
-      if (confirmed == true && mounted) {
-        _showSetWonCelebration(playerId, playerName, setsWon, setsNeeded);
-      }
-    });
-  }
-
+  // ========== SET WON: Direkt Feier-Dialog (ohne Bestätigung) ==========
   void _showSetWonCelebration(String playerId, String playerName, int setsWon, int setsNeeded) {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
+
+    _celebrationActive = true;
+    _pi.sendSetConfirmed(playerId);
 
     showDialog(
       context: context,
@@ -663,18 +597,49 @@ class _GameScreenState extends State<GameScreen> {
         ),
       ),
     );
-    Future.delayed(const Duration(seconds: 2), () async {
+    Future.delayed(const Duration(seconds: 2), () {
       if (mounted && Navigator.canPop(context)) {
         Navigator.of(context).pop();
-        // Jetzt erst Würfe löschen und Legs zurücksetzen (nach Bestätigung)
         for (final p in widget.players) {
           _displayThrows[p.id] = ['--', '--', '--'];
         }
         _legsWon[playerId] = 0;
         setState(() {});
-        await _pi.sendSetConfirmed(playerId);
       }
+      _onCelebrationFinished();
     });
+  }
+
+  /// Wird aufgerufen wenn ein Feier-Dialog (Leg/Set) fertig ist.
+  /// Verarbeitet aufgeschobene Events in der richtigen Reihenfolge.
+  void _onCelebrationFinished() {
+    if (!mounted) return;
+
+    // Zuerst: Aufgeschobenes Set-Won zeigen
+    if (_pendingSetWon != null) {
+      final data = _pendingSetWon!;
+      _pendingSetWon = null;
+      // _celebrationActive bleibt true, Set-Feier ruft _onCelebrationFinished nochmal auf
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          _showSetWonCelebration(
+            data['playerId'] as String,
+            data['playerName'] as String,
+            data['setsWon'] as int,
+            data['setsNeeded'] as int,
+          );
+        }
+      });
+      return;
+    }
+
+    // Dann: Aufgeschobenes Game-Over verarbeiten
+    _celebrationActive = false;
+    if (_pendingGameOver != null) {
+      final results = _pendingGameOver!;
+      _pendingGameOver = null;
+      _finalizeGame(results);
+    }
   }
 
   /// Beendet das Spiel nach Ablauf aller Runden (Best of 9)
@@ -714,57 +679,10 @@ class _GameScreenState extends State<GameScreen> {
       }
     }
 
-    try {
-      final api = ScoreApi();
-      final date = todayISO();
-
-      for (final result in results) {
-        final id = result['id'] as String?;
-        final player = id != null
-            ? widget.players.where((p) => p.id == id).firstOrNull
-            : null;
-        final name = result['name'] as String;
-        final avatarIndex = player?.avatarIndex ?? 0;
-
-        if (widget.gameMode == 'x01') {
-          await api.saveX01Game(
-            name: name,
-            avatarIndex: avatarIndex,
-            average: (result['avg'] as num).toDouble(),
-            date: date,
-          );
-        } else if (widget.gameMode == 'shanghai') {
-          final totalScore = (result['score'] as num?)?.toInt()
-              ?? (result['sum'] as num?)?.toInt()
-              ?? (result['avg'] as num?)?.round()
-              ?? 0;
-          final shanghaiHit = result['shanghaiWin'] == true;
-          final shanghaiRound = shanghaiHit ? (result['shanghaiRound'] as int?) ?? _currentRound : null;
-          await api.saveShanghaiGame(
-            name: name,
-            avatarIndex: avatarIndex,
-            totalScore: totalScore,
-            shanghaiHit: shanghaiHit,
-            shanghaiRound: shanghaiRound,
-            date: date,
-          );
-        } else if (widget.gameMode == 'bestof9') {
-          final totalScore = (result['score'] as num?)?.toInt()
-              ?? (result['sum'] as num?)?.toInt()
-              ?? (result['avg'] as num?)?.round()
-              ?? 0;
-          await api.saveBestOf9Game(
-            name: name,
-            avatarIndex: avatarIndex,
-            totalScore: totalScore,
-            date: date,
-          );
-        }
-      }
-    } catch (_) {}
+    // API-Saves im Hintergrund (nicht blockierend)
+    _saveGameResults(results);
 
     if (!mounted) return;
-    // avatarIndex zu jedem Result hinzufügen
     for (final result in results) {
       final id = result['id'] as String?;
       if (id != null) {
@@ -774,11 +692,64 @@ class _GameScreenState extends State<GameScreen> {
         }
       }
     }
-    // Direkt zum Game-Over navigieren
     Navigator.of(context).pushReplacementNamed('/gameover', arguments: {
       'settings': widget.settings,
       'results': results,
       'gameMode': widget.gameMode,
+    });
+  }
+
+  /// Speichert Spielergebnisse im Hintergrund (fire-and-forget)
+  void _saveGameResults(List<Map<String, dynamic>> results) {
+    Future(() async {
+      try {
+        final api = ScoreApi();
+        final date = todayISO();
+
+        for (final result in results) {
+          final id = result['id'] as String?;
+          final player = id != null
+              ? widget.players.where((p) => p.id == id).firstOrNull
+              : null;
+          final name = result['name'] as String;
+          final avatarIndex = player?.avatarIndex ?? 0;
+
+          if (widget.gameMode == 'x01') {
+            await api.saveX01Game(
+              name: name,
+              avatarIndex: avatarIndex,
+              average: (result['avg'] as num).toDouble(),
+              date: date,
+            );
+          } else if (widget.gameMode == 'shanghai') {
+            final totalScore = (result['score'] as num?)?.toInt()
+                ?? (result['sum'] as num?)?.toInt()
+                ?? (result['avg'] as num?)?.round()
+                ?? 0;
+            final shanghaiHit = result['shanghaiWin'] == true;
+            final shanghaiRound = shanghaiHit ? (result['shanghaiRound'] as int?) ?? _currentRound : null;
+            await api.saveShanghaiGame(
+              name: name,
+              avatarIndex: avatarIndex,
+              totalScore: totalScore,
+              shanghaiHit: shanghaiHit,
+              shanghaiRound: shanghaiRound,
+              date: date,
+            );
+          } else if (widget.gameMode == 'bestof9') {
+            final totalScore = (result['score'] as num?)?.toInt()
+                ?? (result['sum'] as num?)?.toInt()
+                ?? (result['avg'] as num?)?.round()
+                ?? 0;
+            await api.saveBestOf9Game(
+              name: name,
+              avatarIndex: avatarIndex,
+              totalScore: totalScore,
+              date: date,
+            );
+          }
+        }
+      } catch (_) {}
     });
   }
 
@@ -1354,7 +1325,7 @@ class _SettingChipColored extends StatelessWidget {
 class _WidePlayerPager extends StatefulWidget {
   final List<PlayerModel> players; final int activePlayer; final Map<String, PlayerStats> stats;
   final Map<String, List<String>> displayThrows; final Map<String, int> setsWon; final Map<String, int> legsWon;
-  final GameSettings settings; final PiClientBase client; final bool isDesktop;
+  final GameSettings settings; final WebSocketPiClient client; final bool isDesktop;
   final double s, pad, gap, radius, scoreSize, nameSize, avgSize, throwSize, badgeSize;
   final VoidCallback? onDoubleTap; final String gameMode; final Color modeColor;
   final String? scoreLabel; final bool showSetsLegs; final bool showAverage;
@@ -1397,7 +1368,7 @@ class _WidePlayerPagerState extends State<_WidePlayerPager> {
 class _MobilePlayerPager extends StatefulWidget {
   final List<PlayerModel> players; final int activePlayer; final Map<String, PlayerStats> stats;
   final Map<String, List<String>> displayThrows; final Map<String, int> setsWon; final Map<String, int> legsWon;
-  final GameSettings settings; final PiClientBase client; final bool isDesktop;
+  final GameSettings settings; final WebSocketPiClient client; final bool isDesktop;
   final double s, pad, gap, radius, scoreSize, nameSize, avgSize, throwSize, badgeSize;
   final VoidCallback? onDoubleTap; final String gameMode; final Color modeColor;
   final String? scoreLabel; final bool showSetsLegs; final bool showAverage;
@@ -1431,7 +1402,7 @@ class _MobilePlayerPagerState extends State<_MobilePlayerPager> {
 // ============ PLAYER CARD ============
 class _PlayerCard extends StatelessWidget {
   final String playerId; final String name; final int? avatarIndex; final GameSettings settings;
-  final bool highlight; final PlayerStats? stats; final List<String> throwsToShow; final PiClientBase client;
+  final bool highlight; final PlayerStats? stats; final List<String> throwsToShow; final WebSocketPiClient client;
   final int setsWon; final int legsWon; final bool isDesktop;
   final double s, pad, radius, scoreSize, nameSize, avgSize, throwSize, badgeSize;
   final VoidCallback? onDoubleTap; final String gameMode; final Color modeColor;
@@ -1578,7 +1549,7 @@ class _GlassPill extends StatelessWidget {
 }
 
 // ============ CORRECTION DIALOG ============
-void _showCorrectionDialog(BuildContext context, String playerId, String playerName, int throwIndex, String currentValue, PiClientBase client, double s) {
+void _showCorrectionDialog(BuildContext context, String playerId, String playerName, int throwIndex, String currentValue, WebSocketPiClient client, double s) {
   final theme = Theme.of(context); final isDark = theme.brightness == Brightness.dark;
   final pad = (18 * s).clamp(12.0, 24.0); final titleSize = (16 * s).clamp(13.0, 22.0);
   final bodySize = (12 * s).clamp(10.0, 16.0); final iconSize = (18 * s).clamp(14.0, 24.0);

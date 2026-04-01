@@ -727,12 +727,11 @@ class _StatsBar extends StatelessWidget {
     if (_isRound) {
       chips = [
         _StatChipData(Icons.emoji_events_rounded, 'Höchste Punkte', '$highestScore', modeColor),
-        _StatChipData(Icons.repeat_rounded, 'Runden', '$roundsPlayed', const Color(0xFF3B82F6)),
+        if (gameMode == 'shanghai') _StatChipData(Icons.repeat_rounded, 'Runden', '$roundsPlayed', const Color(0xFF3B82F6)),
         if (hasShanghaiWin) _StatChipData(Icons.auto_awesome, 'Shanghai!', 'S + D + T', const Color(0xFFEF4444)),
       ];
     } else {
       chips = [
-        _StatChipData(Icons.stars_rounded, 'Top Würfe', _formatTop3(), accent),
         _StatChipData(Icons.trending_up_rounded, 'Bester Ø', bestAverage.toStringAsFixed(1), secondary),
       ];
     }

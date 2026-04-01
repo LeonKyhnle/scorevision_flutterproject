@@ -8,7 +8,6 @@ import 'screens/game_screen.dart';
 import 'screens/game_over_screen.dart';
 import 'screens/models.dart';
 
-import 'services/pi_client_base.dart';
 import 'services/websocket_pi_client.dart';
 import 'services/sync_navigator_observer.dart';
 

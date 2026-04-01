@@ -1,8 +1,5 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
-import 'package:provider/provider.dart';
-import '../services/settings_service.dart';
-import '../translations/app_translations.dart';
 import '../main.dart';  // fuer globalWsClient
 import '../widgets/app_menu.dart';  // NEU: Zentrales Menü
 
@@ -11,7 +8,6 @@ class StartScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final settings = Provider.of<SettingsService>(context);
     final size = MediaQuery.of(context).size;
     final width = size.width;
     final height = size.height;
@@ -46,14 +42,12 @@ class StartScreen extends StatelessWidget {
                   Icon(Icons.screen_rotation_rounded, size: 40, color: primary),
                   const SizedBox(height: 12),
                   Text(
-                    settings.language == 'de' ? 'Bildschirm zu klein' : 'Screen too small',
+                    'Bildschirm zu klein',
                     style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: textColor),
                   ),
                   const SizedBox(height: 6),
                   Text(
-                    settings.language == 'de'
-                        ? 'Bitte vergrößere das Fenster.'
-                        : 'Please resize the window.',
+                    'Bitte vergrößere das Fenster.',
                     textAlign: TextAlign.center,
                     style: TextStyle(fontSize: 13, color: textColor.withOpacity(0.7)),
                   ),
@@ -172,7 +166,7 @@ class StartScreen extends StatelessWidget {
                               colors: [primary, primaryLight],
                             ).createShader(bounds),
                             child: Text(
-                              'app_title'.tr(settings.language),
+                              'ScoreVision',
                               textAlign: TextAlign.center,
                               style: TextStyle(
                                 color: Colors.white,
@@ -188,9 +182,7 @@ class StartScreen extends StatelessWidget {
 
                           // Untertitel
                           Text(
-                            settings.language == 'de'
-                                ? 'Dein professionelles Dart-Zählsystem'
-                                : 'Your professional dart scoring system',
+                            'Dein professionelles Dart-Zählsystem',
                             textAlign: TextAlign.center,
                             style: TextStyle(
                               color: textColor.withOpacity(0.7),
@@ -205,7 +197,7 @@ class StartScreen extends StatelessWidget {
 
                   // ===== BUTTONS =====
                   _buildPrimaryButton(
-                    label: 'start_game'.tr(settings.language),
+                    label: 'Spiel starten',
                     icon: Icons.play_arrow_rounded,
                     padding: buttonPadding,
                     fontSize: buttonFontSize,
@@ -224,7 +216,7 @@ class StartScreen extends StatelessWidget {
                   SizedBox(height: buttonGap),
 
                   _buildSecondaryButton(
-                    label: 'statistics'.tr(settings.language),
+                    label: 'Statistiken',
                     icon: Icons.insights_rounded,
                     padding: buttonPadding,
                     fontSize: buttonFontSize,
@@ -252,7 +244,7 @@ class StartScreen extends StatelessWidget {
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           Text(
-                            settings.language == 'de' ? 'Entwickelt von' : 'Developed by',
+                            'Entwickelt von',
                             style: TextStyle(
                               color: textColor.withOpacity(0.5),
                               fontSize: creditsFontSize,

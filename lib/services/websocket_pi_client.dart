@@ -3,20 +3,61 @@ import 'dart:convert';
 import 'dart:html' as html;
 
 import '../models/player_stats.dart';
-import 'pi_client_base.dart';
 
+// =============================================================================
+// Callback-Typdefinitionen
+// =============================================================================
+typedef PlayerUpdate = void Function(String playerId, PlayerStats stats);
+typedef ConnectionStatusChange = void Function(bool isConnected);
+typedef BustCallback = void Function(String playerId);
+typedef LegWonCallback = void Function(String playerId, int legsWon, int legsNeeded);
+typedef SetWonCallback = void Function(String playerId, int setsWon, int setsNeeded);
+typedef GameOverCallback = void Function(List<Map<String, dynamic>> results);
 typedef ScreenSyncCallback = void Function(String route, Map<String, dynamic>? args);
-
-/// Callback fuer LED-Status Updates vom Server
 typedef LightingStatusCallback = void Function(bool enabled);
+typedef LegConfirmedCallback = void Function(String playerId);
+typedef SetConfirmedCallback = void Function(String playerId);
 
-class WebSocketPiClient implements PiClientBase {
+// =============================================================================
+// WebSocketPiClient
+//
+// Kommunikation zwischen Flutter-Frontend und Raspberry Pi Backend.
+//
+// GESENDET (Flutter → Pi):
+//   ping             – Heartbeat (alle 10s), Server antwortet mit pong
+//   navigate         – Screen-Navigation synchronisieren
+//   roster           – Spieler-Aufstellung + Spieleinstellungen senden
+//   set_active       – Spieler als aktiv markieren
+//   correction       – Einzelnen Wurf korrigieren
+//   manual_score     – Score manuell setzen (Debug/Testing)
+//   undo             – Letzten Wurf rückgängig machen
+//   next_player      – Nächster Spieler (manuell)
+//   leg_confirmed    – Leg-Gewinn-Dialog bestätigt
+//   set_confirmed    – Set-Gewinn-Dialog bestätigt
+//   lighting         – LED-Beleuchtung an/aus
+//
+// EMPFANGEN (Pi → Flutter):
+//   pong             – Antwort auf Ping (Heartbeat)
+//   screen_sync      – Navigation + State-Restore bei Reconnect
+//   roster           – Roster vom Server (wird über screen_sync verarbeitet)
+//   player_update    – Aktueller Spielstand eines Spielers
+//   bust             – Spieler hat überworfen
+//   leg_won          – Spieler hat ein Leg gewonnen
+//   set_won          – Spieler hat ein Set gewonnen
+//   game_over        – Spiel ist beendet, Ergebnisse
+//   next_player_auto – Server wechselt automatisch zum nächsten Spieler
+//   leg_confirmed    – Ein anderer Client hat den Leg-Gewinn bestätigt
+//   set_confirmed    – Ein anderer Client hat den Set-Gewinn bestätigt
+//   lighting_status  – Aktueller LED-Status vom Server
+// =============================================================================
+
+class WebSocketPiClient {
   html.WebSocket? _socket;
 
   Timer? _reconnectTimer;
   Timer? _pingTimer;
 
-  /// FIX: Letzten Pong-Zeitpunkt tracken fuer Verbindungs-Watchdog
+  /// Letzten Pong-Zeitpunkt tracken für Verbindungs-Watchdog
   DateTime _lastPong = DateTime.now();
 
   int _reconnectAttempts = 0;
@@ -44,60 +85,50 @@ class WebSocketPiClient implements PiClientBase {
   /// Letzter per screen_sync übertragener Spielmodus (kleingeschrieben)
   String? _lastScreenSyncGameMode;
 
-  /// Flag ob gerade ein State-Restore laeuft (Reconnect)
-  /// Waehrend State-Restore soll kein Roster gesendet werden
+  /// Flag ob gerade ein State-Restore läuft (Reconnect)
+  /// Während State-Restore soll kein Roster gesendet werden
   bool _isStateRestore = false;
 
   bool get isStateRestore => _isStateRestore;
 
-  /// FIX: Zaehler fuer erwartete player_updates bei State-Restore
-  /// Wird auf Anzahl Spieler gesetzt, bei jedem player_update decrementiert
+  /// Zähler für erwartete player_updates bei State-Restore
   int _stateRestoreRemaining = 0;
 
-  /// FIX: Safety-Timer fuer State-Restore (falls player_updates nicht kommen)
+  /// Safety-Timer für State-Restore (falls player_updates nicht kommen)
   Timer? _stateRestoreSafetyTimer;
 
-  /// FIX: Debounce-Timer fuer Reconnects - verhindert Reconnect-Sturm
+  /// Debounce für Reconnects - verhindert Reconnect-Sturm
   bool _isReconnecting = false;
+
+  /// Visibility-Handler nur einmal registrieren
+  bool _visibilityHandlerRegistered = false;
 
   WebSocketPiClient({
     this.wsPort = 8000,
     this.wsPath = '/ws',
   });
 
-  // -------------------------
+  // ==========================================================================
   // Callbacks
-  // -------------------------
-  @override
+  // ==========================================================================
   PlayerUpdate? onPlayerUpdate;
-
-  @override
   ConnectionStatusChange? onConnectionStatusChange;
-
-  @override
   BustCallback? onBust;
-
-  @override
   LegWonCallback? onLegWon;
-
-  @override
   SetWonCallback? onSetWon;
-
-  @override
   GameOverCallback? onGameOver;
-
   ScreenSyncCallback? onScreenSync;
-
-  /// Callback fuer LED-Status
   LightingStatusCallback? onLightingStatus;
+  LegConfirmedCallback? onLegConfirmed;
+  SetConfirmedCallback? onSetConfirmed;
 
-  @override
   bool get isConnected =>
       _socket != null && _socket!.readyState == html.WebSocket.OPEN;
 
-  // -------------------------
-  // Connect / Disconnect
-  // -------------------------
+  // ==========================================================================
+  // Verbindung (Connect / Disconnect / Reconnect)
+  // ==========================================================================
+
   Uri _buildWsUri() {
     final isHttps = html.window.location.protocol == 'https:';
     final host = html.window.location.hostname;
@@ -110,8 +141,13 @@ class WebSocketPiClient implements PiClientBase {
     );
   }
 
-  @override
   Future<void> connect() async {
+    // Visibility-Handler einmalig registrieren
+    if (!_visibilityHandlerRegistered) {
+      _setupVisibilityHandler();
+      _visibilityHandlerRegistered = true;
+    }
+
     if (_socket != null &&
         (_socket!.readyState == html.WebSocket.OPEN ||
             _socket!.readyState == html.WebSocket.CONNECTING)) {
@@ -143,7 +179,6 @@ class WebSocketPiClient implements PiClientBase {
       });
 
       _socket!.onClose.listen((html.CloseEvent event) {
-        // FIX: Close-Code loggen fuer Debugging
         print('[WS] Verbindung geschlossen - Code: ${event.code}, Reason: ${event.reason}');
         _handleDisconnect();
       });
@@ -153,7 +188,6 @@ class WebSocketPiClient implements PiClientBase {
     }
   }
 
-  @override
   Future<void> dispose() async {
     _reconnectTimer?.cancel();
     _pingTimer?.cancel();
@@ -171,7 +205,6 @@ class WebSocketPiClient implements PiClientBase {
   }
 
   void _handleError(dynamic error) {
-    // FIX: Nicht sofort reconnecten wenn bereits einer laeuft
     if (!_isReconnecting) {
       onConnectionStatusChange?.call(false);
       _attemptReconnect();
@@ -182,7 +215,6 @@ class WebSocketPiClient implements PiClientBase {
     _pingTimer?.cancel();
     _socket = null;
 
-    // FIX: Nicht sofort reconnecten wenn bereits einer laeuft
     if (!_isReconnecting) {
       onConnectionStatusChange?.call(false);
       _attemptReconnect();
@@ -211,18 +243,60 @@ class WebSocketPiClient implements PiClientBase {
     });
   }
 
+  // ==========================================================================
+  // Visibility-Handler: Tab kommt zurück → Verbindung sofort prüfen
+  //
+  // Browser drosseln Timer in inaktiven Tabs (teils auf 1min+).
+  // Das führt dazu, dass Ping/Pong-Timeouts und Reconnect-Timer nicht
+  // greifen. Statt sich auf Timer zu verlassen, reagieren wir auf das
+  // visibilitychange-Event, das sofort feuert wenn der User zurückkommt.
+  // ==========================================================================
+
+  void _setupVisibilityHandler() {
+    html.document.onVisibilityChange.listen((_) {
+      if (html.document.visibilityState == 'visible') {
+        print('[WS] Tab wieder sichtbar – prüfe Verbindung');
+
+        // Reconnect-Counter zurücksetzen, damit wir nicht in einem
+        // ausgeschöpften Zustand stecken bleiben
+        _reconnectAttempts = 0;
+
+        if (!isConnected) {
+          print('[WS] Nicht verbunden – sofortiger Reconnect');
+          _isReconnecting = false;
+          _reconnectTimer?.cancel();
+          connect();
+        } else {
+          // Verbindung sieht offen aus, könnte aber Zombie sein
+          // (TCP noch nicht abgebaut, Server hat längst getrennt)
+          // → Sofort Ping senden, Pong-Timeout greift beim nächsten Zyklus
+          _lastPong = DateTime.now();
+          try {
+            _socket!.send(jsonEncode({
+              'type': 'ping',
+              'timestamp': DateTime.now().toIso8601String(),
+            }));
+            print('[WS] Ping nach Tab-Wechsel gesendet');
+          } catch (e) {
+            print('[WS] Zombie-Verbindung erkannt – Reconnect');
+            _handleDisconnect();
+          }
+        }
+      }
+    });
+  }
+
+  /// Ping alle 10s senden. Kein Pong seit 25s → Verbindung tot → Reconnect
   void _startPingTimer() {
     _pingTimer?.cancel();
     _lastPong = DateTime.now();
 
-    // Ping alle 10s - Server antwortet mit pong
     _pingTimer = Timer.periodic(const Duration(seconds: 10), (timer) {
       if (_socket == null || !isConnected) {
         timer.cancel();
         return;
       }
 
-      // FIX: Kein Pong seit 25s? -> Verbindung ist tot
       final sincePong = DateTime.now().difference(_lastPong).inSeconds;
       if (sincePong > 25) {
         print('[WS] Pong-Timeout (${sincePong}s) - Verbindung tot, Reconnect');
@@ -248,11 +322,14 @@ class WebSocketPiClient implements PiClientBase {
     });
   }
 
-  // -------------------------
-  // State-Restore Helpers
-  // -------------------------
+  // ==========================================================================
+  // State-Restore (bei Reconnect)
+  //
+  // Wenn ein Client sich neu verbindet, schickt der Server einen screen_sync
+  // mit is_state_restore=true. Während des Restores werden Navigate und
+  // Roster unterdrückt, bis alle erwarteten player_updates eingetroffen sind.
+  // ==========================================================================
 
-  /// FIX: Startet State-Restore mit event-basiertem Ende statt Timer
   void _startStateRestore(int expectedUpdates) {
     _isStateRestore = true;
     _stateRestoreRemaining = expectedUpdates;
@@ -263,14 +340,14 @@ class WebSocketPiClient implements PiClientBase {
       if (_isStateRestore) {
         _isStateRestore = false;
         _stateRestoreRemaining = 0;
-        print('[WS] State-Restore Timeout (Safety) - Flag zurueckgesetzt');
+        print('[WS] State-Restore Timeout (Safety) - Flag zurückgesetzt');
       }
     });
 
     print('[WS] State-Restore gestartet (erwarte $expectedUpdates player_updates)');
   }
 
-  /// FIX: Wird bei jedem player_update aufgerufen waehrend State-Restore
+  /// Wird bei jedem player_update während State-Restore aufgerufen
   void _onStateRestoreUpdate() {
     if (!_isStateRestore) return;
 
@@ -283,9 +360,10 @@ class WebSocketPiClient implements PiClientBase {
     }
   }
 
-  // -------------------------
-  // Send helpers
-  // -------------------------
+  // ==========================================================================
+  // Senden (Flutter → Pi)
+  // ==========================================================================
+
   void _sendJson(Map<String, dynamic> obj) {
     if (_socket == null || !isConnected) {
       print('[WS] Kann nicht senden - nicht verbunden');
@@ -298,14 +376,12 @@ class WebSocketPiClient implements PiClientBase {
     }
   }
 
-  /// Navigation senden - wird vom SyncNavigatorObserver aufgerufen
+  /// [navigate] Screen-Navigation an alle Clients synchronisieren
   Future<void> sendNavigate(String route, [Map<String, dynamic>? args]) async {
-    // Nicht senden wenn Navigation vom Server kam
     if (_isRemoteNavigation) return;
 
-    // Nicht senden waehrend State-Restore (Reconnect)
     if (_isStateRestore) {
-      print('[WS] Navigate unterdrueckt (State-Restore): $route');
+      print('[WS] Navigate unterdrückt (State-Restore): $route');
       return;
     }
 
@@ -320,18 +396,17 @@ class WebSocketPiClient implements PiClientBase {
     print('[WS] Navigate: $route');
   }
 
-  @override
+  /// [roster] Spieler-Aufstellung + Spieleinstellungen an den Pi senden
   Future<void> sendRoster(
       List<Map<String, dynamic>> roster, {
         int? startingScore,
         String? checkout,
         int? bestOfSets,
         int? legsPerSet,
+        String? gameMode,
       }) async {
-    // Waehrend State-Restore kein Roster senden
-    // Der Server sendet uns den aktuellen Spielstand per player_update
     if (_isStateRestore) {
-      print('[WS] Roster unterdrueckt (State-Restore, Spiel laeuft bereits)');
+      print('[WS] Roster unterdrückt (State-Restore, Spiel läuft bereits)');
       return;
     }
 
@@ -342,12 +417,13 @@ class WebSocketPiClient implements PiClientBase {
       'checkout': checkout ?? 'Double Out',
       'bestOfSets': bestOfSets ?? 1,
       'legsPerSet': legsPerSet ?? 3,
+      'gameMode': gameMode ?? 'x01',
       'timestamp': DateTime.now().toIso8601String(),
     });
-    print('[WS] Roster gesendet: ${roster.length} Spieler');
+    print('[WS] Roster gesendet: ${roster.length} Spieler (Modus: ${gameMode ?? "x01"})');
   }
 
-  @override
+  /// [set_active] Spieler als aktiv markieren
   Future<void> sendActive(String playerId) async {
     _sendJson({
       'type': 'set_active',
@@ -356,7 +432,7 @@ class WebSocketPiClient implements PiClientBase {
     });
   }
 
-  @override
+  /// [correction] Einzelnen Wurf korrigieren
   Future<void> sendCorrection(String playerId, String value) async {
     _sendJson({
       'type': 'correction',
@@ -366,7 +442,7 @@ class WebSocketPiClient implements PiClientBase {
     });
   }
 
-  @override
+  /// [manual_score] Score manuell setzen (Debug/Testing)
   Future<void> sendScore(int score) async {
     _sendJson({
       'type': 'manual_score',
@@ -375,7 +451,7 @@ class WebSocketPiClient implements PiClientBase {
     });
   }
 
-  @override
+  /// [undo] Letzten Wurf rückgängig machen
   Future<void> sendUndo() async {
     _sendJson({
       'type': 'undo',
@@ -383,7 +459,7 @@ class WebSocketPiClient implements PiClientBase {
     });
   }
 
-  @override
+  /// [next_player] Nächster Spieler (manuell)
   Future<void> sendNextPlayer() async {
     _sendJson({
       'type': 'next_player',
@@ -391,7 +467,7 @@ class WebSocketPiClient implements PiClientBase {
     });
   }
 
-  @override
+  /// [leg_confirmed] Leg-Gewinn-Dialog wurde bestätigt, Pi kann weitermachen
   Future<void> sendLegConfirmed(String playerId) async {
     _sendJson({
       'type': 'leg_confirmed',
@@ -400,7 +476,7 @@ class WebSocketPiClient implements PiClientBase {
     });
   }
 
-  @override
+  /// [set_confirmed] Set-Gewinn-Dialog wurde bestätigt, Pi kann weitermachen
   Future<void> sendSetConfirmed(String playerId) async {
     _sendJson({
       'type': 'set_confirmed',
@@ -409,7 +485,7 @@ class WebSocketPiClient implements PiClientBase {
     });
   }
 
-  /// LED-Beleuchtung an/aus senden
+  /// [lighting] LED-Beleuchtung an/aus
   Future<void> sendLighting(bool enabled) async {
     _sendJson({
       'type': 'lighting',
@@ -419,9 +495,10 @@ class WebSocketPiClient implements PiClientBase {
     print('[WS] Licht: ${enabled ? "AN" : "AUS"}');
   }
 
-  // -------------------------
-  // Incoming messages
-  // -------------------------
+  // ==========================================================================
+  // Empfangen (Pi → Flutter)
+  // ==========================================================================
+
   void _handleMessage(dynamic data) {
     try {
       final json = jsonDecode(data as String) as Map<String, dynamic>;
@@ -455,6 +532,12 @@ class WebSocketPiClient implements PiClientBase {
         case 'lighting_status':
           _handleLightingStatus(json);
           break;
+        case 'leg_confirmed':
+          _handleLegConfirmed(json);
+          break;
+        case 'set_confirmed':
+          _handleSetConfirmed(json);
+          break;
         case 'pong':
           _lastPong = DateTime.now();
           break;
@@ -466,6 +549,8 @@ class WebSocketPiClient implements PiClientBase {
     }
   }
 
+  /// [screen_sync] Navigation + State-Restore bei Reconnect
+  /// Enthält Route, Args, gameMode-Heuristik und optionalen LED-Status
   void _handleScreenSync(Map<String, dynamic> json) {
     try {
       final route = json['route'] as String;
@@ -483,27 +568,41 @@ class WebSocketPiClient implements PiClientBase {
         args = Map<String, dynamic>.from(argsRaw);
       }
 
-      // Versuche eingehenden gameMode heuristisch zu bestimmen (falls vorhanden)
+      // gameMode heuristisch bestimmen:
+      // 1) Explizites gameMode-Feld (args oder args.settings)
+      // 2) Fallback: checkout-String und startingScore auswerten
       String? incomingGameMode;
       try {
         if (args != null) {
           incomingGameMode = (args['gameMode'] as String?)?.toLowerCase();
-          final settingsMap = args['settings'] is Map ? Map<String, dynamic>.from(args['settings']) : null;
-          incomingGameMode ??= settingsMap?['gameMode']?.toString()?.toLowerCase();
 
-          if (incomingGameMode == null && settingsMap != null) {
-            final checkout = (settingsMap['checkout'] as String?)?.toLowerCase() ?? '';
-            final startingScore = (settingsMap['startingScore'] as int?) ?? (settingsMap['points'] as int?) ?? 501;
+          final settingsMap = args['settings'] is Map
+              ? Map<String, dynamic>.from(args['settings'])
+              : null;
+          incomingGameMode ??= (settingsMap?['gameMode'] as String?)?.toLowerCase();
+
+          if (incomingGameMode == null) {
+            final checkout = (settingsMap?['checkout'] as String?)?.toLowerCase()
+                ?? (args['checkout'] as String?)?.toLowerCase()
+                ?? '';
+            final startingScore = (settingsMap?['startingScore'] as int?)
+                ?? (args['startingScore'] as int?)
+                ?? (settingsMap?['points'] as int?)
+                ?? (args['points'] as int?)
+                ?? 501;
+
             if (checkout.contains('best of 9') || checkout.contains('bestof9') || checkout.contains('best of')) {
               incomingGameMode = 'bestof9';
-            } else if (checkout.contains('shanghai') || startingScore == 0) {
-              if (checkout.contains('shanghai')) incomingGameMode = 'shanghai';
-              else {
-                final rounds = (settingsMap['rounds'] as int?) ?? 0;
-                if (rounds == 9) incomingGameMode = 'bestof9';
-                else if (startingScore == 0) incomingGameMode = 'shanghai';
+            } else if (checkout.contains('shanghai')) {
+              incomingGameMode = 'shanghai';
+            } else if (startingScore == 0) {
+              final rounds = (settingsMap?['rounds'] as int?) ?? (args['rounds'] as int?) ?? 0;
+              if (rounds == 9) {
+                incomingGameMode = 'bestof9';
+              } else {
+                incomingGameMode = 'shanghai';
               }
-            } else {
+            } else if (checkout.isNotEmpty) {
               incomingGameMode = 'x01';
             }
           }
@@ -512,9 +611,7 @@ class WebSocketPiClient implements PiClientBase {
         incomingGameMode = null;
       }
 
-      // ============================================================
-      // Route-Check IMMER durchfuehren - auch bei State-Restore!
-      // ============================================================
+      // Route-Check: gleiche Route + gleicher Modus → ignorieren
       if (route == _currentRoute) {
         if (incomingGameMode != null && _lastScreenSyncGameMode != null && incomingGameMode == _lastScreenSyncGameMode) {
           print('[WS] Screen sync ignoriert (bereits auf $route, Modus: $incomingGameMode)');
@@ -532,7 +629,7 @@ class WebSocketPiClient implements PiClientBase {
         print('[WS] Screen sync: gleiche Route $route, aber Modus-Wechsel erkannt (incoming: $incomingGameMode, last: $_lastScreenSyncGameMode) — Sync wird erzwungen');
       }
 
-      // FIX: State-Restore Flag event-basiert setzen
+      // State-Restore starten falls nötig
       if (isStateRestore) {
         int expectedUpdates = 0;
         if (args != null && args['players'] != null) {
@@ -545,14 +642,11 @@ class WebSocketPiClient implements PiClientBase {
         _startStateRestore(expectedUpdates);
       }
 
-      // ============================================================
-      // FIX: Erkannten gameMode in args injizieren damit main.dart
-      // den Modus korrekt empfaengt (vorher ging er verloren!)
-      // ============================================================
+      // Erkannten gameMode in args injizieren damit main.dart
+      // den Modus korrekt empfängt
       if (incomingGameMode != null) {
         args ??= {};
         args['gameMode'] = incomingGameMode;
-        // Auch in settings reinschreiben falls vorhanden
         if (args['settings'] is Map) {
           final settingsMap = Map<String, dynamic>.from(args['settings'] as Map);
           settingsMap['gameMode'] = incomingGameMode;
@@ -560,16 +654,15 @@ class WebSocketPiClient implements PiClientBase {
         }
       }
 
-      // Flag setzen damit der Observer nicht wieder sendet
+      // Flag setzen damit der NavigatorObserver nicht wieder sendet
       _isRemoteNavigation = true;
 
       _currentRoute = route;
-      // Speichere den übertagenen Modus
       if (incomingGameMode != null) _lastScreenSyncGameMode = incomingGameMode;
       onScreenSync?.call(route, args);
       print('[WS] Screen sync: $route (gameMode: $incomingGameMode)${isStateRestore ? ' (restore)' : ''}');
 
-      // Remote-Navigation Flag nach kurzer Verzoegerung zuruecksetzen
+      // Remote-Navigation Flag nach kurzer Verzögerung zurücksetzen
       Future.delayed(const Duration(milliseconds: 500), () {
         _isRemoteNavigation = false;
       });
@@ -578,14 +671,14 @@ class WebSocketPiClient implements PiClientBase {
     }
   }
 
+  /// [roster] Roster vom Server empfangen (Daten kommen via screen_sync args)
   void _handleRoster(Map<String, dynamic> json) {
-    // Roster-Daten werden über screen_sync mit args weitergegeben
     print('[WS] Roster empfangen');
   }
 
+  /// [player_update] Aktueller Spielstand: Score, Darts, Average, lastThree
   void _handlePlayerUpdate(Map<String, dynamic> json) {
     try {
-      // FIX: State-Restore Fortschritt tracken
       if (_isStateRestore) {
         _onStateRestoreUpdate();
       }
@@ -616,6 +709,7 @@ class WebSocketPiClient implements PiClientBase {
     }
   }
 
+  /// [bust] Spieler hat überworfen
   void _handleBust(Map<String, dynamic> json) {
     try {
       final playerId = json['playerId'] as String;
@@ -625,6 +719,7 @@ class WebSocketPiClient implements PiClientBase {
     }
   }
 
+  /// [leg_won] Spieler hat ein Leg gewonnen
   void _handleLegWon(Map<String, dynamic> json) {
     try {
       final playerId = json['playerId'] as String;
@@ -636,6 +731,7 @@ class WebSocketPiClient implements PiClientBase {
     }
   }
 
+  /// [set_won] Spieler hat ein Set gewonnen
   void _handleSetWon(Map<String, dynamic> json) {
     try {
       final playerId = json['playerId'] as String;
@@ -647,6 +743,7 @@ class WebSocketPiClient implements PiClientBase {
     }
   }
 
+  /// [game_over] Spiel beendet, Ergebnis-Liste zurückgeben
   void _handleGameOver(Map<String, dynamic> json) {
     try {
       final resultsRaw = json['results'] as List<dynamic>?;
@@ -660,6 +757,7 @@ class WebSocketPiClient implements PiClientBase {
     }
   }
 
+  /// [next_player_auto] Server wechselt automatisch zum nächsten Spieler
   void _handleNextPlayerAuto(Map<String, dynamic> json) {
     try {
       final nextPlayerId = json['nextPlayerId'] as String?;
@@ -669,7 +767,7 @@ class WebSocketPiClient implements PiClientBase {
     }
   }
 
-  /// LED-Status vom Server empfangen
+  /// [lighting_status] Aktueller LED-Status vom Server
   void _handleLightingStatus(Map<String, dynamic> json) {
     try {
       final enabled = json['enabled'] as bool? ?? false;
@@ -679,6 +777,34 @@ class WebSocketPiClient implements PiClientBase {
       print('[WS] LightingStatus Fehler: $e');
     }
   }
+
+  /// [leg_confirmed] Ein anderer Client hat den Leg-Gewinn bestätigt
+  /// Server broadcastet dies an alle anderen Clients → Dialog schliessen
+  void _handleLegConfirmed(Map<String, dynamic> json) {
+    try {
+      final playerId = json['playerId'] as String;
+      onLegConfirmed?.call(playerId);
+      print('[WS] Leg-Bestätigung von anderem Client: $playerId');
+    } catch (e) {
+      print('[WS] LegConfirmed Fehler: $e');
+    }
+  }
+
+  /// [set_confirmed] Ein anderer Client hat den Set-Gewinn bestätigt
+  /// Server broadcastet dies an alle anderen Clients → Dialog schliessen
+  void _handleSetConfirmed(Map<String, dynamic> json) {
+    try {
+      final playerId = json['playerId'] as String;
+      onSetConfirmed?.call(playerId);
+      print('[WS] Set-Bestätigung von anderem Client: $playerId');
+    } catch (e) {
+      print('[WS] SetConfirmed Fehler: $e');
+    }
+  }
+
+  // ==========================================================================
+  // Hilfsmethoden
+  // ==========================================================================
 
   /// Aktuelle Route setzen (z.B. beim App-Start)
   void updateCurrentRoute(String route) {

@@ -60,8 +60,8 @@ class _PlayersScreenState extends State<PlayersScreen> {
   final List<int> _setsOptions = const [1, 3, 5];
   int _bestOfSets = 1;
 
-  final List<int> _legsPerSetOptions = const [3, 5, 7];
-  int _bestOfLegsPerSet = 3;
+  final List<int> _legsPerSetOptions = const [1, 3, 5];
+  int _bestOfLegsPerSet = 1;
 
   final List<TextEditingController> _ctrls = [];
   final List<int> _avatarIndices = [];
@@ -1696,4 +1696,3 @@ class _MobileCardPagerState extends State<_MobileCardPager> {
     );
   }
 }
-
